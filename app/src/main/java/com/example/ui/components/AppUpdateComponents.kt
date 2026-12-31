@@ -267,6 +267,7 @@ fun UpdateProgressSheet(
     updateState: AppUpdateState,
     releasesPageUrl: String,
     onDismiss: () -> Unit,
+    onLater: ((String) -> Unit)? = null,
     onStartDownload: (GitHubReleaseInfo) -> Unit,
     onCancelDownload: () -> Unit,
     onRetryCheck: () -> Unit
@@ -560,32 +561,55 @@ fun UpdateProgressSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Download Update",
+                            text = "Update Now",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = { openExternalUrl(context, updateState.release.apkDownloadUrl) },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(0.8.dp, colors.hairline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("update_sheet_browser_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Download in Browser",
-                            color = colors.textSecondary,
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        if (onLater != null) {
+                            OutlinedButton(
+                                onClick = { onLater(updateState.release.tagName) },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(0.8.dp, colors.hairline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("update_sheet_later_button")
+                            ) {
+                                Text(
+                                    text = "Later",
+                                    color = colors.textSecondary,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = { openExternalUrl(context, updateState.release.apkDownloadUrl) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("update_sheet_browser_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Browser",
+                                color = colors.textSecondary,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                 }
 

@@ -205,7 +205,9 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     private val _showUpdateSheet = MutableStateFlow(false)
     val showUpdateSheet: StateFlow<Boolean> = _showUpdateSheet.asStateFlow()
 
-    private var hasAutoCheckedUpdates = false
+    private var lastAutoCheckMs = 0L
+    private var lastAutoCheckSucceeded = false
+    private var autoPromptedTag: String? = null
     private var updateDownloadJob: Job? = null
 
     init {
@@ -637,10 +639,22 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.setOnboardingCompleted(false)
     }
 
-    // In-app GitHub update actions
+    // In-app update actions
     fun autoCheckForUpdatesOnce() {
-        if (hasAutoCheckedUpdates) return
-        hasAutoCheckedUpdates = true
+        autoCheckForUpdatesIfNeeded()
+    }
+
+    fun autoCheckForUpdatesIfNeeded() {
+        val now = System.currentTimeMillis()
+        val cooldownMs = if (lastAutoCheckSucceeded) 15 * 60 * 1000L else 15 * 1000L
+        if (lastAutoCheckMs > 0L && (now - lastAutoCheckMs) < cooldownMs) return
+        if (_appUpdateState.value is AppUpdateState.Checking ||
+            _appUpdateState.value is AppUpdateState.Downloading ||
+            _appUpdateState.value is AppUpdateState.Downloaded
+        ) {
+            return
+        }
+        lastAutoCheckMs = now
         checkForAppUpdates(userInitiated = false)
     }
 
@@ -658,17 +672,26 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = updateManager.fetchLatestRelease()
             result.onSuccess { release ->
+                lastAutoCheckSucceeded = true
+                lastAutoCheckMs = System.currentTimeMillis()
                 val isNewer = GitHubUpdateManager.isNewerVersion(
                     remoteTagOrVersion = release.tagName,
                     currentVersion = BuildConfig.VERSION_NAME
                 )
                 if (isNewer) {
                     _appUpdateState.value = AppUpdateState.UpdateAvailable(release)
+                    val isDismissed = prefsRepo.dismissedUpdateTag.value == release.tagName
+                    if (!userInitiated && !isDismissed && autoPromptedTag != release.tagName) {
+                        autoPromptedTag = release.tagName
+                        _showUpdateSheet.value = true
+                    }
                 } else {
                     prefsRepo.setDismissedUpdateTag(null)
+                    autoPromptedTag = null
                     _appUpdateState.value = AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
                 }
             }.onFailure { err ->
+                lastAutoCheckSucceeded = false
                 if (userInitiated) {
                     _appUpdateState.value = AppUpdateState.Error(
                         message = err.message ?: "Could not check for updates.",
@@ -692,6 +715,12 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateBanner(tagName: String) {
         prefsRepo.setDismissedUpdateTag(tagName)
+    }
+
+    fun dismissUpdateForLater(tagName: String) {
+        prefsRepo.setDismissedUpdateTag(tagName)
+        autoPromptedTag = tagName
+        _showUpdateSheet.value = false
     }
 
     fun getReleasesPageUrl(): String = updateManager.getReleasesPageUrl()

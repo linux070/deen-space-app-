@@ -31,7 +31,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -115,8 +119,15 @@ fun DeenApp(
     val appUpdateState by viewModel.appUpdateState.collectAsState()
     val showUpdateSheet by viewModel.showUpdateSheet.collectAsState()
 
-    LaunchedEffect(Unit) {
-        viewModel.autoCheckForUpdatesOnce()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.autoCheckForUpdatesIfNeeded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val topBarBg = when (currentScreen) {
@@ -253,6 +264,7 @@ fun DeenApp(
             updateState = appUpdateState,
             releasesPageUrl = viewModel.getReleasesPageUrl(),
             onDismiss = { viewModel.closeUpdateSheet() },
+            onLater = { tag -> viewModel.dismissUpdateForLater(tag) },
             onStartDownload = { release -> viewModel.startUpdateDownload(release) },
             onCancelDownload = { viewModel.cancelUpdateDownload() },
             onRetryCheck = { viewModel.checkForAppUpdates(userInitiated = true) }

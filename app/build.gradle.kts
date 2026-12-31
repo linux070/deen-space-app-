@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.deenspace.qmxztr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 18
-    versionName = "1.17"
+    versionCode = 19
+    versionName = "1.17.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
