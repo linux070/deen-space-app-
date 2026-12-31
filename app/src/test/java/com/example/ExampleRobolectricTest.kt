@@ -138,17 +138,9 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("welcome_splash_screen").assertExists().performClick()
         composeRule.waitForIdle()
 
-        // Verify all 4 home containers, Rub el Hizb badge & top-right theme toggle exist
+        // Verify fresh install hides Continue Reciting and starts with Islamic Calendar
         composeRule.onNodeWithTag("home_screen_content").assertExists()
-        composeRule.onNodeWithTag("continue_reciting_card").assertExists()
-        val hasBadge = composeRule
-            .onAllNodes(
-                hasTestTag("surah_star_badge_1").or(hasTestTag("surah_star_badge_2")),
-                useUnmergedTree = true
-            )
-            .fetchSemanticsNodes()
-            .isNotEmpty()
-        assertTrue("Expected Rub el Hizb star badge on ContinueRecitingCard", hasBadge)
+        composeRule.onNodeWithTag("continue_reciting_card").assertDoesNotExist()
         composeRule.onNodeWithTag("islamic_calendar_card").assertExists()
         composeRule.onNodeWithTag("home_screen_content")
             .performScrollToNode(hasTestTag("explore_card"))
@@ -426,6 +418,12 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("pager_tap_surface_salah-1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pager_counter_reset_salah-1").assertExists()
+        composeRule.onNodeWithTag("pager_tap_surface_salah-1").performClick()
+        composeRule.onNodeWithTag("pager_tap_surface_salah-1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("3 / 3").assertExists()
+        composeRule.onNodeWithText("Repeat 3×").assertExists()
+        composeRule.onNodeWithText("Completed", substring = true).assertDoesNotExist()
 
         // Swipe horizontal pager
         composeRule.onNodeWithTag("dua_horizontal_pager").performTouchInput { swipeLeft() }
@@ -434,6 +432,9 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("dua_view_mode_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dua_list_view").assertExists()
+        composeRule.onNodeWithTag("counter_reset_salah-1").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0 / 3").assertExists()
 
         // Verify Reading sheet opens inside Dua reader without Script & Line spacing dropdowns
         composeRule.onNodeWithTag("dua_reader_settings_button").assertExists().performClick()
@@ -458,7 +459,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("quran_filter_pager").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("quran_continue_pill").assertExists()
+        composeRule.onNodeWithTag("quran_continue_pill").assertDoesNotExist()
         composeRule.onNodeWithTag("quran_surah_list_all")
             .performScrollToNode(hasTestTag("surah_card_2"))
         composeRule.onNodeWithTag("surah_card_2").assertExists().performClick()
@@ -544,7 +545,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_screen_content").assertExists()
         composeRule.onNodeWithTag("player_offline_card").assertExists()
-        composeRule.onNodeWithText("Offline Library").assertExists()
+        composeRule.onNodeWithText("Offline").assertExists()
         composeRule.onNodeWithTag("player_download_all_button").assertExists()
         composeRule.onNodeWithTag("player_filter_all").assertExists()
         composeRule.onNodeWithTag("player_filter_offline").assertExists()
@@ -695,5 +696,57 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("full_player_close_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_screen_content").assertExists()
+    }
+
+    @Test
+    fun `github updater compares versions and cleans release notes`() {
+        assertTrue(com.example.data.update.GitHubUpdateManager.isNewerVersion("v18.0", "17.0"))
+        assertTrue(com.example.data.update.GitHubUpdateManager.isNewerVersion("v17.10", "17.2"))
+        assertTrue(com.example.data.update.GitHubUpdateManager.isNewerVersion("17.0.1", "17.0"))
+        assertFalse(com.example.data.update.GitHubUpdateManager.isNewerVersion("v17.0", "17.0"))
+        assertFalse(com.example.data.update.GitHubUpdateManager.isNewerVersion("v16.9", "17.0"))
+
+        val raw = """
+            ## Deen Space v18.0
+            Smoother reader animations and faster audio buffering.
+            ### Verification
+            - **File:** `Deen-Space-v18.0.apk`
+            - **SHA-256:** `abc123`
+        """.trimIndent()
+        val cleaned = com.example.data.update.GitHubUpdateManager.cleanReleaseNotes(raw)
+        assertTrue(cleaned.contains("Smoother reader animations"))
+        assertFalse(cleaned.contains("SHA-256"))
+
+        // Trusted GitHub HTTPS URL validation
+        assertTrue(
+            com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
+                "https://github.com/linux070/deen-space-app/releases/download/v18.0/Deen-Space-v18.0.apk"
+            )
+        )
+        assertTrue(
+            com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/12345"
+            )
+        )
+        assertFalse(
+            com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
+                "http://github.com/linux070/deen-space-app/releases/latest"
+            )
+        )
+        assertFalse(
+            com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
+                "https://evil-example.com/Deen-Space-v18.0.apk"
+            )
+        )
+        assertFalse(
+            com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
+                "javascript:alert(1)"
+            )
+        )
+
+        // SHA-256 extraction from release notes
+        val sampleHash = "a".repeat(64)
+        val notesWithHash = "### Verification\n- **SHA-256:** `$sampleHash`"
+        assertEquals(sampleHash, com.example.data.update.GitHubUpdateManager.extractSha256FromNotes(notesWithHash))
     }
 }

@@ -66,6 +66,7 @@ fun BookmarksScreen(
     val translationSize by viewModel.translationFontSize.collectAsState()
     val showTranslation by viewModel.showTranslation.collectAsState()
     val showTransliteration by viewModel.showTransliteration.collectAsState()
+    val duaCounts by viewModel.duaCounts.collectAsState()
     val hapticEnabled by viewModel.hapticFeedback.collectAsState()
 
     val favoriteDuas = remember(allDuas, favoriteDuaIds) {
@@ -155,6 +156,7 @@ fun BookmarksScreen(
                     contentPadding = PaddingValues(bottom = 32.dp)
                 ) {
                     itemsIndexed(favoriteDuas, key = { _, it -> it.id }) { index, dua ->
+                        val currentDuaCount = duaCounts[dua.id] ?: 0
                         DuaEntryRow(
                             dua = dua,
                             arabicSize = arabicSize,
@@ -163,6 +165,13 @@ fun BookmarksScreen(
                             showTransliteration = showTransliteration,
                             isFavorite = true,
                             onToggleFavorite = { viewModel.toggleFavoriteDua(dua.id) },
+                            count = currentDuaCount,
+                            onIncrement = {
+                                if (dua.repeatTarget > 1 && currentDuaCount < dua.repeatTarget) {
+                                    viewModel.setDuaCount(dua.id, currentDuaCount + 1)
+                                }
+                            },
+                            onReset = { viewModel.setDuaCount(dua.id, 0) },
                             hapticEnabled = hapticEnabled
                         )
                         if (index < favoriteDuas.lastIndex) {

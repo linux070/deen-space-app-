@@ -37,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -69,7 +68,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -203,6 +201,7 @@ fun DuasScreen(
     val showTranslation by viewModel.showTranslation.collectAsState()
     val showTransliteration by viewModel.showTransliteration.collectAsState()
     val completedToday by viewModel.completedAdhkarToday.collectAsState()
+    val duaCounts by viewModel.duaCounts.collectAsState()
     val hapticEnabled by viewModel.hapticFeedback.collectAsState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -363,6 +362,7 @@ fun DuasScreen(
                                         )
                                     }
                                 }
+                                val currentDuaCount = duaCounts[dua.id] ?: 0
                                 DuaEntryRow(
                                     dua = dua,
                                     arabicSize = arabicSize,
@@ -371,6 +371,13 @@ fun DuasScreen(
                                     showTransliteration = showTransliteration,
                                     isFavorite = favoriteIds.contains(dua.id),
                                     onToggleFavorite = { viewModel.toggleFavoriteDua(dua.id) },
+                                    count = currentDuaCount,
+                                    onIncrement = {
+                                        if (dua.repeatTarget > 1 && currentDuaCount < dua.repeatTarget) {
+                                            viewModel.setDuaCount(dua.id, currentDuaCount + 1)
+                                        }
+                                    },
+                                    onReset = { viewModel.setDuaCount(dua.id, 0) },
                                     hapticEnabled = hapticEnabled
                                 )
                             }
@@ -642,18 +649,23 @@ fun DuaCategoryScreen(
         }
     }
 
-    val countsMap = remember(categoryId) { mutableStateMapOf<String, Int>() }
+    val duaCounts by viewModel.duaCounts.collectAsState()
 
     fun triggerHaptic(isComplete: Boolean) {
         performDeenHaptic(context, view, hapticEnabled, isComplete)
     }
 
-    fun incrementDua(dua: DuaItem) {
+    fun incrementDua(dua: DuaItem, fireHaptic: Boolean = true) {
         if (dua.repeatTarget <= 1) return
-        val current = countsMap[dua.id] ?: 0
-        val next = if (current < dua.repeatTarget) current + 1 else current
-        countsMap[dua.id] = next
-        triggerHaptic(next >= dua.repeatTarget)
+        val current = duaCounts[dua.id] ?: 0
+        if (current >= dua.repeatTarget) return
+        val next = current + 1
+        viewModel.setDuaCount(dua.id, next)
+        if (fireHaptic) triggerHaptic(next >= dua.repeatTarget)
+    }
+
+    fun resetDua(dua: DuaItem) {
+        viewModel.setDuaCount(dua.id, 0)
     }
 
     val bg = if (preferPager && items.isNotEmpty()) colors.groupedBackground else colors.background
@@ -719,7 +731,7 @@ fun DuaCategoryScreen(
             val currentIdx = pagerState.currentPage
             val progress = ((currentIdx + 1).toFloat() / items.size.toFloat()).coerceIn(0.03f, 1f)
             val activeDua = items.getOrNull(currentIdx)
-            val activeCount = activeDua?.let { countsMap[it.id] ?: 0 } ?: 0
+            val activeCount = activeDua?.let { duaCounts[it.id] ?: 0 } ?: 0
             val activeIsDone = activeDua != null && activeDua.repeatTarget > 1 && activeCount >= activeDua.repeatTarget
 
             val latestActiveDua by rememberUpdatedState(activeDua)
@@ -778,8 +790,6 @@ fun DuaCategoryScreen(
                         .testTag("dua_horizontal_pager")
                 ) { pageIndex ->
                     val dua = items[pageIndex]
-                    val currentCount = countsMap[dua.id] ?: 0
-                    val isDone = dua.repeatTarget > 1 && currentCount >= dua.repeatTarget
 
                     BoxWithConstraints(
                         modifier = Modifier
@@ -795,7 +805,6 @@ fun DuaCategoryScreen(
                             showTranslation = showTranslation,
                             showTransliteration = showTransliteration,
                             isFavorite = favoriteIds.contains(dua.id),
-                            isDone = isDone,
                             cardHeight = cardHeight,
                             onIncrementCount = { incrementDua(dua) },
                             onToggleFavorite = { viewModel.toggleFavoriteDua(dua.id) }
@@ -817,7 +826,7 @@ fun DuaCategoryScreen(
                     ) {
                         Text(
                             text = if (activeIsDone) {
-                                "Completed · ${activeDua.repeatTarget}×"
+                                "Tap ↺ to reset"
                             } else {
                                 "Tap anywhere to count"
                             },
@@ -825,7 +834,7 @@ fun DuaCategoryScreen(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             ),
-                            color = if (activeIsDone) colors.accent else colors.textTertiary,
+                            color = colors.textTertiary,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(end = 12.dp)
@@ -838,7 +847,7 @@ fun DuaCategoryScreen(
                         ) {
                             if (activeCount > 0) {
                                 IconButton(
-                                    onClick = { countsMap[activeDua.id] = 0 },
+                                    onClick = { resetDua(activeDua) },
                                     modifier = Modifier.testTag("pager_counter_reset_${activeDua.id}")
                                 ) {
                                     Icon(
@@ -850,9 +859,8 @@ fun DuaCategoryScreen(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clickable(
@@ -863,19 +871,11 @@ fun DuaCategoryScreen(
                                     .padding(horizontal = 6.dp, vertical = 6.dp)
                                     .testTag("pager_counter_button_${activeDua.id}")
                             ) {
-                                if (activeIsDone) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "Completed",
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
                                 Text(
                                     text = "$activeCount / ${activeDua.repeatTarget}",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontSize = 18.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = if (activeIsDone) FontWeight.Bold else FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum"
                                     ),
                                     color = if (activeIsDone) colors.accent else colors.textPrimary
@@ -903,6 +903,9 @@ fun DuaCategoryScreen(
                         showTransliteration = showTransliteration,
                         isFavorite = favoriteIds.contains(dua.id),
                         onToggleFavorite = { viewModel.toggleFavoriteDua(dua.id) },
+                        count = duaCounts[dua.id] ?: 0,
+                        onIncrement = { incrementDua(dua, fireHaptic = false) },
+                        onReset = { resetDua(dua) },
                         hapticEnabled = hapticEnabled
                     )
                     if (index < items.lastIndex) {
@@ -938,7 +941,6 @@ private fun DuaPagerCard(
     showTranslation: Boolean,
     showTransliteration: Boolean,
     isFavorite: Boolean,
-    isDone: Boolean,
     cardHeight: Dp,
     onIncrementCount: () -> Unit,
     onToggleFavorite: () -> Unit
@@ -967,15 +969,15 @@ private fun DuaPagerCard(
             if (dua.repeatTarget > 1) {
                 Surface(
                     shape = RoundedCornerShape(9.dp),
-                    color = if (isDone) colors.accent else colors.accentSoft
+                    color = colors.accentSoft
                 ) {
                     Text(
-                        text = if (isDone) "Completed · ${dua.repeatTarget}×" else "Repeat ${dua.repeatTarget}×",
+                        text = "Repeat ${dua.repeatTarget}×",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (isDone) colors.onAccent else colors.accent,
+                        color = colors.accent,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
@@ -1146,13 +1148,17 @@ fun DuaEntryRow(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    count: Int? = null,
+    onIncrement: (() -> Unit)? = null,
+    onReset: (() -> Unit)? = null,
     hapticEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val colors = DeenTheme.colors
-    var count by remember(dua.id) { mutableIntStateOf(0) }
-    val isDone = dua.repeatTarget > 1 && count >= dua.repeatTarget
+    var localCount by remember(dua.id) { mutableIntStateOf(0) }
+    val effectiveCount = count ?: localCount
+    val isDone = dua.repeatTarget > 1 && effectiveCount >= dua.repeatTarget
 
     Column(
         modifier = modifier
@@ -1210,35 +1216,59 @@ fun DuaEntryRow(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (dua.repeatTarget > 1) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    if (effectiveCount > 0) {
+                        IconButton(
+                            onClick = {
+                                if (onReset != null) onReset() else localCount = 0
+                            },
+                            modifier = Modifier.testTag("counter_reset_${dua.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Reset dua counter",
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = {
-                                    count = if (count < dua.repeatTarget) count + 1 else 0
-                                    performDeenHaptic(context, view, enabled = hapticEnabled, isComplete = count >= dua.repeatTarget)
+                                    if (onIncrement != null) {
+                                        if (effectiveCount < dua.repeatTarget) {
+                                            onIncrement()
+                                            performDeenHaptic(
+                                                context,
+                                                view,
+                                                enabled = hapticEnabled,
+                                                isComplete = (effectiveCount + 1) >= dua.repeatTarget
+                                            )
+                                        }
+                                    } else if (localCount < dua.repeatTarget) {
+                                        localCount += 1
+                                        performDeenHaptic(
+                                            context,
+                                            view,
+                                            enabled = hapticEnabled,
+                                            isComplete = localCount >= dua.repeatTarget
+                                        )
+                                    }
                                 }
                             )
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                             .testTag("counter_button_${dua.id}")
                     ) {
-                        if (isDone) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
                         Text(
-                            text = "$count / ${dua.repeatTarget}",
+                            text = "$effectiveCount / ${dua.repeatTarget}",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = if (isDone) FontWeight.Bold else FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum"
                             ),
                             color = if (isDone) colors.accent else colors.textPrimary

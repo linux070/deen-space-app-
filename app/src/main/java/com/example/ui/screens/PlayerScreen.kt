@@ -58,6 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -287,11 +290,11 @@ fun PlayerScreen(
                     end = 16.dp,
                     top = 6.dp,
                     bottom = if (playingSurahNumber != null) 148.dp else 28.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                )
             ) {
                 item(key = "offline_bundle_summary") {
-                    OfflineAudioBundleCard(
+                    Column {
+                        OfflineAudioBundleCard(
                         reciter = selectedReciter,
                         downloadedCount = downloadedSurahs.size,
                         totalBytes = offlineAudioBytes,
@@ -306,15 +309,20 @@ fun PlayerScreen(
                             }
                         }
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
 
                 if (!embedded) {
                     item(key = "player_search") {
-                        AppSearchBar(
-                            query = localSearchQuery,
-                            onQueryChange = { localSearchQuery = it },
-                            placeholder = "Search surah name or number"
-                        )
+                        Column {
+                            AppSearchBar(
+                                query = localSearchQuery,
+                                onQueryChange = { localSearchQuery = it },
+                                placeholder = "Search surah name or number"
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
                     }
                 }
 
@@ -346,38 +354,67 @@ fun PlayerScreen(
                         }
                     }
                 } else {
-                    item(key = "player_surahs_group") {
-                        GroupedContainer {
-                            filteredSurahs.forEachIndexed { idx, surah ->
-                                val isThisPlaying = playingSurahNumber == surah.number && isPlaying
-                                val isThisPreparing = playingSurahNumber == surah.number && isPreparing
-                                val isSavedOffline = surah.number in downloadedSurahs
-                                val progress = downloadProgress[surah.number]
+                    val lastIdx = filteredSurahs.lastIndex
+                    val sepiaBorderColor = colors.hairline.copy(alpha = 0.45f)
+                    itemsIndexed(
+                        items = filteredSurahs,
+                        key = { _, surah -> "player_${surah.number}" }
+                    ) { idx, surah ->
+                        val isFirst = idx == 0
+                        val isLast = idx == lastIdx
+                        val shape = when {
+                            isFirst && isLast -> RoundedCornerShape(18.dp)
+                            isFirst -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                            isLast -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+                            else -> RectangleShape
+                        }
+                        val isThisPlaying = playingSurahNumber == surah.number && isPlaying
+                        val isThisPreparing = playingSurahNumber == surah.number && isPreparing
+                        val isSavedOffline = surah.number in downloadedSurahs
+                        val progress = downloadProgress[surah.number]
 
-                                PlayerSurahRow(
-                                    surah = surah,
-                                    isActive = playingSurahNumber == surah.number,
-                                    isPlaying = isThisPlaying,
-                                    isPreparing = isThisPreparing,
-                                    isSavedOffline = isSavedOffline,
-                                    downloadProgress = progress,
-                                    onPlayClick = { viewModel.toggleSurahAudio(surah.number) },
-                                    onDownloadClick = {
-                                        if (isSavedOffline) {
-                                            viewModel.deleteOfflineSurah(surah.number)
-                                            Toast.makeText(
-                                                context,
-                                                "Removed ${surah.englishName} from offline storage",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        } else {
-                                            viewModel.downloadSurahOffline(surah.number)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(colors.card)
+                                .drawBehind {
+                                    if (colors.isSepia) {
+                                        val stroke = 0.5.dp.toPx()
+                                        drawLine(sepiaBorderColor, Offset(0f, 0f), Offset(0f, size.height), stroke)
+                                        drawLine(sepiaBorderColor, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
+                                        if (isFirst) {
+                                            drawLine(sepiaBorderColor, Offset(0f, 0f), Offset(size.width, 0f), stroke)
+                                        }
+                                        if (isLast) {
+                                            drawLine(sepiaBorderColor, Offset(0f, size.height), Offset(size.width, size.height), stroke)
                                         }
                                     }
-                                )
-                                if (idx < filteredSurahs.lastIndex) {
-                                    HairlineDivider(startIndent = 64.dp, endIndent = 14.dp)
                                 }
+                        ) {
+                            PlayerSurahRow(
+                                surah = surah,
+                                isActive = playingSurahNumber == surah.number,
+                                isPlaying = isThisPlaying,
+                                isPreparing = isThisPreparing,
+                                isSavedOffline = isSavedOffline,
+                                downloadProgress = progress,
+                                onPlayClick = { viewModel.toggleSurahAudio(surah.number) },
+                                onDownloadClick = {
+                                    if (isSavedOffline) {
+                                        viewModel.deleteOfflineSurah(surah.number)
+                                        Toast.makeText(
+                                            context,
+                                            "Removed ${surah.englishName} from offline storage",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        viewModel.downloadSurahOffline(surah.number)
+                                    }
+                                }
+                            )
+                            if (idx < lastIdx) {
+                                HairlineDivider(startIndent = 64.dp, endIndent = 14.dp)
                             }
                         }
                     }
@@ -444,7 +481,7 @@ private fun OfflineAudioBundleCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Offline Library",
+                    text = "Offline",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -505,28 +542,31 @@ private fun OfflineAudioBundleCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isBatchDownloading) colors.destructive.copy(alpha = 0.14f) else colors.accent,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .heightIn(min = 34.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onToggleDownloadAll)
                         .testTag("player_download_all_button")
                 ) {
-                    Text(
-                        text = when {
-                            isBatchDownloading -> "Stop"
-                            downloadedCount >= 114 -> "All Saved"
-                            else -> "Download All"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (isBatchDownloading) colors.destructive else colors.onAccent,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isBatchDownloading) colors.destructive.copy(alpha = 0.14f) else colors.accent
+                    ) {
+                        Text(
+                            text = when {
+                                isBatchDownloading -> "Stop"
+                                downloadedCount >= 114 -> "All Saved"
+                                else -> "Download All"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isBatchDownloading) colors.destructive else colors.onAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
         }
@@ -541,31 +581,34 @@ private fun BoxedFilterChip(
     testTag: String
 ) {
     val colors = DeenTheme.colors
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) colors.accentSoft else colors.tonalFill.copy(alpha = 0.7f),
-        border = BorderStroke(
-            width = if (selected) 0.9.dp else 0.6.dp,
-            color = if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline.copy(alpha = 0.5f)
-        ),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                fontFeatureSettings = "tnum"
-            ),
-            color = if (selected) colors.accent else colors.textSecondary,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (selected) colors.accentSoft else colors.tonalFill.copy(alpha = 0.7f),
+            border = BorderStroke(
+                width = if (selected) 0.9.dp else 0.6.dp,
+                color = if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline.copy(alpha = 0.5f)
+            )
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (selected) colors.accent else colors.textSecondary,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
     }
 }
 

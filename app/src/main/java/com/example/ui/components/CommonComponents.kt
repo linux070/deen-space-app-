@@ -47,10 +47,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1233,9 +1233,9 @@ fun ReaderTypographySheet(
                         verticalAlignment = Alignment.Top
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Reading note",
-                            tint = if (colors.isDark) colors.textPrimary.copy(alpha = 0.82f) else colors.accent,
+                            imageVector = Icons.Filled.Flag,
+                            contentDescription = "Stopping place flag",
+                            tint = colors.accent,
                             modifier = Modifier
                                 .padding(top = 1.dp)
                                 .size(18.dp)

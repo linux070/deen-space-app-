@@ -1,12 +1,6 @@
 package com.example.ui.screens
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -65,10 +59,8 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.audio.QuranReciter
 import com.example.data.repository.AppThemeMode
-import com.google.android.play.core.appupdate.AppUpdateManagerFactory
-import com.google.android.play.core.appupdate.AppUpdateOptions
-import com.google.android.play.core.install.model.AppUpdateType
-import com.google.android.play.core.install.model.UpdateAvailability
+import com.example.data.update.AppUpdateState
+import com.example.data.update.GitHubUpdateManager
 import com.example.ui.components.AppTopBar
 import com.example.ui.components.ArabicText
 import com.example.ui.components.CleanSlider
@@ -125,77 +117,23 @@ fun SettingsScreen(
 
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearAudioDialog by remember { mutableStateOf(false) }
-    var isCheckingUpdate by remember { mutableStateOf(false) }
-    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
 
-    val updateLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        isCheckingUpdate = false
-        updateStatusText = if (result.resultCode == android.app.Activity.RESULT_OK) {
-            "Update started on Google Play"
-        } else {
-            "Tap to check again or open Play Store"
-        }
+    val isCheckingUpdate = appUpdateState is AppUpdateState.Checking
+    val availableUpdateRelease = when (val state = appUpdateState) {
+        is AppUpdateState.UpdateAvailable -> state.release
+        is AppUpdateState.Downloading -> state.release
+        is AppUpdateState.Downloaded -> state.release
+        else -> null
     }
-
-    fun checkForPlayStoreUpdate() {
-        if (isCheckingUpdate) return
-        isCheckingUpdate = true
-        updateStatusText = "Checking Google Play..."
-        try {
-            val appUpdateManager = AppUpdateManagerFactory.create(context)
-            appUpdateManager.appUpdateInfo
-                .addOnSuccessListener { info ->
-                    isCheckingUpdate = false
-                    when (info.updateAvailability()) {
-                        UpdateAvailability.UPDATE_AVAILABLE -> {
-                            val updateType = when {
-                                info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) -> AppUpdateType.IMMEDIATE
-                                info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) -> AppUpdateType.FLEXIBLE
-                                else -> null
-                            }
-                            if (updateType != null) {
-                                updateStatusText = "Update available"
-                                val started = runCatching {
-                                    appUpdateManager.startUpdateFlowForResult(
-                                        info,
-                                        updateLauncher,
-                                        AppUpdateOptions.newBuilder(updateType).build()
-                                    )
-                                }.getOrDefault(false)
-                                if (!started) {
-                                    openPlayStoreListing(context)
-                                }
-                            } else {
-                                updateStatusText = "Update available on Google Play"
-                                openPlayStoreListing(context)
-                            }
-                        }
-                        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> {
-                            updateStatusText = "Update in progress"
-                            openPlayStoreListing(context)
-                        }
-                        else -> {
-                            updateStatusText = "Up to date (${BuildConfig.VERSION_NAME})"
-                            Toast.makeText(
-                                context,
-                                "Installed version ${BuildConfig.VERSION_NAME} is up to date",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
-                .addOnFailureListener {
-                    isCheckingUpdate = false
-                    updateStatusText = "Opening Google Play..."
-                    openPlayStoreListing(context)
-                }
-        } catch (_: Exception) {
-            isCheckingUpdate = false
-            updateStatusText = "Opening Google Play..."
-            openPlayStoreListing(context)
-        }
+    val updateStatusText = when (val state = appUpdateState) {
+        is AppUpdateState.Checking -> "Checking GitHub Releases..."
+        is AppUpdateState.UpToDate -> "Up to date (v${state.currentVersion})"
+        is AppUpdateState.UpdateAvailable -> "v${state.release.versionName} available · tap to update"
+        is AppUpdateState.Downloading -> "Downloading update · ${(state.progress * 100f).toInt()}%"
+        is AppUpdateState.Downloaded -> "Ready to save & install v${state.release.versionName}"
+        is AppUpdateState.Error -> state.message
+        AppUpdateState.Idle -> "Check GitHub Releases directly in-app"
     }
 
     Column(
@@ -577,20 +515,48 @@ fun SettingsScreen(
                         HairlineDivider(startIndent = 16.dp)
 
                         NativeListRow(
-                            title = "Check for updates",
-                            subtitle = updateStatusText ?: "Check Google Play for a newer release",
+                            title = if (availableUpdateRelease != null) "Update available" else "Check for updates",
+                            subtitle = updateStatusText,
                             leadingIcon = Icons.Outlined.SystemUpdate,
                             leadingTint = colors.accent,
-                            trailingContent = if (isCheckingUpdate) {
-                                {
-                                    CircularProgressIndicator(
-                                        color = colors.accent,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                            trailingContent = when {
+                                isCheckingUpdate -> {
+                                    {
+                                        CircularProgressIndicator(
+                                            color = colors.accent,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
-                            } else null,
-                            onClick = { checkForPlayStoreUpdate() },
+                                availableUpdateRelease != null -> {
+                                    {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.accentSoft,
+                                            modifier = Modifier.testTag("settings_update_badge")
+                                        ) {
+                                            Text(
+                                                text = "v${availableUpdateRelease.versionName}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = colors.accent,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> null
+                            },
+                            onClick = {
+                                if (availableUpdateRelease != null || appUpdateState is AppUpdateState.Downloading) {
+                                    viewModel.openUpdateSheet()
+                                } else {
+                                    viewModel.checkForAppUpdates(userInitiated = true)
+                                }
+                            },
                             testTag = "settings_check_updates_row"
                         )
                     }
@@ -914,28 +880,6 @@ private fun HijriOffsetStepperRow(
                     }
                 }
             }
-        }
-    }
-}
-
-private fun openPlayStoreListing(context: Context) {
-    val pkg = context.packageName
-    val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(marketIntent)
-    } catch (_: ActivityNotFoundException) {
-        val webIntent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://play.google.com/store/apps/details?id=$pkg")
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            context.startActivity(webIntent)
-        } catch (_: Exception) {
-            Toast.makeText(context, "Google Play Store is not available on this device", Toast.LENGTH_SHORT).show()
         }
     }
 }

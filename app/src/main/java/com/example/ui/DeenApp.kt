@@ -1,10 +1,5 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.UpdateProgressSheet
 import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.DailyGuidanceScreen
 import com.example.ui.screens.DuaCategoryScreen
@@ -115,6 +112,12 @@ fun DeenApp(
 
     val preferMushafMode by viewModel.preferQuranMushafMode.collectAsState()
     val preferDuaPager by viewModel.preferDuaPager.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
+    val showUpdateSheet by viewModel.showUpdateSheet.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.autoCheckForUpdatesOnce()
+    }
 
     val topBarBg = when (currentScreen) {
         is Screen.Home,
@@ -217,39 +220,42 @@ fun DeenApp(
                     else Modifier
                 )
         ) {
-            AnimatedContent(
-                targetState = currentScreen,
-                transitionSpec = {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(120))
-                },
-                label = "deen_screen_transition"
-            ) { screen ->
-                when (screen) {
-                    is Screen.Home -> HomeScreen(viewModel = viewModel)
-                    is Screen.Quran -> QuranScreen(viewModel = viewModel)
-                    is Screen.Player -> PlayerScreen(viewModel = viewModel)
-                    is Screen.SurahReader -> SurahReaderScreen(
-                        surahNumber = screen.surahNumber,
-                        targetAyah = screen.targetAyah,
-                        viewModel = viewModel
-                    )
-                    is Screen.Duas -> DuasScreen(viewModel = viewModel)
-                    is Screen.DailyGuidance -> DailyGuidanceScreen(viewModel = viewModel)
-                    is Screen.DuaCategory -> DuaCategoryScreen(
-                        categoryId = screen.categoryId,
-                        title = screen.title,
-                        targetDuaId = screen.targetDuaId,
-                        viewModel = viewModel
-                    )
-                    is Screen.Tasbih -> TasbihScreen(viewModel = viewModel)
-                    is Screen.Names -> NamesScreen(viewModel = viewModel)
-                    is Screen.Settings -> SettingsScreen(viewModel = viewModel)
-                    is Screen.Bookmarks -> BookmarksScreen(viewModel = viewModel)
-                    is Screen.IslamicCalendar -> IslamicCalendarScreen(viewModel = viewModel)
-                    is Screen.WireframeSlides -> WireframeSlidesScreen(viewModel = viewModel)
-                    is Screen.NowPlaying -> NowPlayingScreen(viewModel = viewModel)
-                }
+            when (val screen = currentScreen) {
+                is Screen.Home -> HomeScreen(viewModel = viewModel)
+                is Screen.Quran -> QuranScreen(viewModel = viewModel)
+                is Screen.Player -> PlayerScreen(viewModel = viewModel)
+                is Screen.SurahReader -> SurahReaderScreen(
+                    surahNumber = screen.surahNumber,
+                    targetAyah = screen.targetAyah,
+                    viewModel = viewModel
+                )
+                is Screen.Duas -> DuasScreen(viewModel = viewModel)
+                is Screen.DailyGuidance -> DailyGuidanceScreen(viewModel = viewModel)
+                is Screen.DuaCategory -> DuaCategoryScreen(
+                    categoryId = screen.categoryId,
+                    title = screen.title,
+                    targetDuaId = screen.targetDuaId,
+                    viewModel = viewModel
+                )
+                is Screen.Tasbih -> TasbihScreen(viewModel = viewModel)
+                is Screen.Names -> NamesScreen(viewModel = viewModel)
+                is Screen.Settings -> SettingsScreen(viewModel = viewModel)
+                is Screen.Bookmarks -> BookmarksScreen(viewModel = viewModel)
+                is Screen.IslamicCalendar -> IslamicCalendarScreen(viewModel = viewModel)
+                is Screen.WireframeSlides -> WireframeSlidesScreen(viewModel = viewModel)
+                is Screen.NowPlaying -> NowPlayingScreen(viewModel = viewModel)
             }
         }
+    }
+
+    if (showUpdateSheet) {
+        UpdateProgressSheet(
+            updateState = appUpdateState,
+            releasesPageUrl = viewModel.getReleasesPageUrl(),
+            onDismiss = { viewModel.closeUpdateSheet() },
+            onStartDownload = { release -> viewModel.startUpdateDownload(release) },
+            onCancelDownload = { viewModel.cancelUpdateDownload() },
+            onRetryCheck = { viewModel.checkForAppUpdates(userInitiated = true) }
+        )
     }
 }

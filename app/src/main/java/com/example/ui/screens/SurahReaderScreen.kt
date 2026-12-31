@@ -574,10 +574,13 @@ fun SurahReaderScreen(
                         }
                 }
 
+                var explicitlyMarkedAyah by remember(detail.number) { mutableStateOf<Int?>(null) }
+
                 // Persist active reading spot cleanly as user pauses scrolling, and flush immediately on exit
                 LaunchedEffect(liveAyahNumber, detail.number, autoTrackReading, hasUserScrolled) {
                     if (!autoTrackReading || !hasUserScrolled) return@LaunchedEffect
                     delay(180)
+                    explicitlyMarkedAyah = null
                     viewModel.updateLastReadAyah(detail, liveAyahNumber)
                 }
 
@@ -589,7 +592,8 @@ fun SurahReaderScreen(
                     }
                 }
 
-                val savedMarkerAyah = lastRead?.takeIf { it.surahNumber == detail.number && it.lastAyah > 1 }?.lastAyah
+                val savedMarkerAyah = explicitlyMarkedAyah
+                    ?: lastRead?.takeIf { it.surahNumber == detail.number && it.lastAyah > 1 }?.lastAyah
 
                 LazyColumn(
                     state = listState,
@@ -635,6 +639,7 @@ fun SurahReaderScreen(
                                 viewModel.toggleVerseRecitation(detail.number, ayah.numberInSurah)
                             },
                             onMarkPlace = {
+                                explicitlyMarkedAyah = ayah.numberInSurah
                                 liveAyahNumber = ayah.numberInSurah
                                 livePageNumber = ayah.page.coerceAtLeast(1)
                                 liveJuzNumber = ayah.juz.coerceAtLeast(1)
@@ -1784,31 +1789,10 @@ private fun AyahRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                RubElHizbStarBadge(
-                    number = ayah.numberInSurah,
-                    badgeSize = 36.dp
-                )
-                if (isMarkedHere) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.accentSoft
-                    ) {
-                        Text(
-                            text = "Stopped here · p.${ayah.page}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colors.accent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-            }
+            RubElHizbStarBadge(
+                number = ayah.numberInSurah,
+                badgeSize = 36.dp
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(

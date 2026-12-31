@@ -72,6 +72,7 @@ import com.example.ui.components.ArabicText
 import com.example.ui.components.ContinueRecitingCard
 import com.example.ui.components.GroupedContainer
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.UpdateTooltipBanner
 import com.example.ui.components.VerseOrnamentDivider
 import com.example.ui.theme.DeenTheme
 import com.example.ui.viewmodel.DeenViewModel
@@ -90,6 +91,8 @@ fun HomeScreen(
     val lastReadState by viewModel.lastReadSurah.collectAsState()
     val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsState()
     val hijriOffset by viewModel.hijriDayOffset.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
+    val dismissedUpdateTag by viewModel.dismissedUpdateTag.collectAsState()
 
     val verse = viewModel.todayVerse
     val isVerseBookmarked = remember(bookmarkedAyahs, verse) {
@@ -97,16 +100,6 @@ fun HomeScreen(
             it.surahNumber == verse.surahNumber && it.ayahNumber == verse.ayahNumber
         }
     }
-
-    val continueItem = lastReadState ?: LastReadSurah(
-        surahNumber = 1,
-        englishName = "Al-Faatiha",
-        arabicName = "سُورَةُ ٱلْفَاتِحَةِ",
-        numberOfAyahs = 7,
-        lastAyah = 1,
-        lastPage = 1,
-        totalPages = 604
-    )
 
     val hijri = remember(hijriOffset) { IslamicDateHelper.getTodayHijri(dayOffset = hijriOffset) }
     val gregorian = remember(locale) { IslamicDateHelper.getFormattedGregorian(locale) }
@@ -155,14 +148,39 @@ fun HomeScreen(
             }
         }
 
-        // Container 1: Continue Reciting
-        item {
-            ContinueRecitingCard(
-                item = continueItem,
-                onClick = {
-                    viewModel.openSurah(continueItem.surahNumber, continueItem.lastAyah)
-                }
+        // Dismissible in-app update tooltip when a newer GitHub release is available
+        val activeBannerRelease = when (val state = appUpdateState) {
+            is com.example.data.update.AppUpdateState.UpdateAvailable -> state.release
+            is com.example.data.update.AppUpdateState.Downloading -> state.release
+            is com.example.data.update.AppUpdateState.Downloaded -> state.release
+            else -> null
+        }
+        val showUpdateBanner = activeBannerRelease != null && (
+            appUpdateState is com.example.data.update.AppUpdateState.Downloading ||
+                appUpdateState is com.example.data.update.AppUpdateState.Downloaded ||
+                dismissedUpdateTag != activeBannerRelease.tagName
             )
+        if (showUpdateBanner) {
+            item(key = "home_update_banner") {
+                UpdateTooltipBanner(
+                    updateState = appUpdateState,
+                    dismissedTag = dismissedUpdateTag,
+                    onUpdateNow = { viewModel.openUpdateSheet() },
+                    onLater = { tag -> viewModel.dismissUpdateBanner(tag) }
+                )
+            }
+        }
+
+        // Container 1: Continue Reciting (shown only once the user has started reading a Surah)
+        lastReadState?.let { continueItem ->
+            item(key = "home_continue_reciting") {
+                ContinueRecitingCard(
+                    item = continueItem,
+                    onClick = {
+                        viewModel.openSurah(continueItem.surahNumber, continueItem.lastAyah)
+                    }
+                )
+            }
         }
 
         // Container 2: Islamic Calendar (Hijri + Gregorian + Sunday-Saturday strip)

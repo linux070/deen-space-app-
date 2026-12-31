@@ -18,12 +18,17 @@ import com.example.data.model.LastReadSurah
 import com.example.data.model.SurahDetail
 import com.example.data.model.SurahMeta
 import com.example.data.model.TasbihPreset
+import com.example.BuildConfig
 import com.example.data.repository.AppThemeMode
 import com.example.data.repository.DeenDataRepository
 import com.example.data.repository.UserPreferencesRepository
+import com.example.data.update.AppUpdateState
+import com.example.data.update.GitHubReleaseInfo
+import com.example.data.update.GitHubUpdateManager
 import com.example.ui.theme.AppFontFamily
 import com.example.ui.theme.ArabicLineSpacing
 import com.example.ui.theme.ArabicScriptFont
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +59,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = UserPreferencesRepository(application)
     private val audioPlayer = QuranAudioPlayer(application)
     private val surahAudioPlayer = SurahAudioPlayer(application)
+    private val updateManager = GitHubUpdateManager(application)
 
     val playingAyahKey: StateFlow<String?> = audioPlayer.playingAyahKey
     val isAudioBuffering: StateFlow<Boolean> = audioPlayer.isBuffering
@@ -181,6 +187,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     val favoriteDuaIds: StateFlow<Set<String>> = prefsRepo.favoriteDuaIds
     val bookmarkedAyahs: StateFlow<List<BookmarkedAyah>> = prefsRepo.bookmarkedAyahs
     val completedAdhkarToday: StateFlow<Set<String>> = prefsRepo.completedAdhkarToday
+    val duaCounts: StateFlow<Map<String, Int>> = prefsRepo.duaCounts
     val lastReadSurah: StateFlow<LastReadSurah?> = prefsRepo.lastReadSurah
     val preferDuaPager: StateFlow<Boolean> = prefsRepo.preferDuaPager
     val preferQuranMushafMode: StateFlow<Boolean> = prefsRepo.preferQuranMushafMode
@@ -189,6 +196,17 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     val hijriDayOffset: StateFlow<Int> = prefsRepo.hijriDayOffset
     val selectedReciter: StateFlow<QuranReciter> = prefsRepo.selectedReciter
     val hasCompletedOnboarding: StateFlow<Boolean> = prefsRepo.hasCompletedOnboarding
+    val dismissedUpdateTag: StateFlow<String?> = prefsRepo.dismissedUpdateTag
+
+    // In-app GitHub Releases updater state
+    private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
+
+    private val _showUpdateSheet = MutableStateFlow(false)
+    val showUpdateSheet: StateFlow<Boolean> = _showUpdateSheet.asStateFlow()
+
+    private var hasAutoCheckedUpdates = false
+    private var updateDownloadJob: Job? = null
 
     init {
         loadInitialData()
@@ -449,6 +467,10 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.toggleAdhkarCompleted(id)
     }
 
+    fun setDuaCount(duaId: String, count: Int) {
+        prefsRepo.setDuaCount(duaId, count)
+    }
+
     fun setPreferDuaPager(preferPager: Boolean) {
         prefsRepo.setPreferDuaPager(preferPager)
     }
@@ -615,7 +637,112 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.setOnboardingCompleted(false)
     }
 
+    // In-app GitHub update actions
+    fun autoCheckForUpdatesOnce() {
+        if (hasAutoCheckedUpdates) return
+        hasAutoCheckedUpdates = true
+        checkForAppUpdates(userInitiated = false)
+    }
+
+    fun checkForAppUpdates(userInitiated: Boolean = true) {
+        if (_appUpdateState.value is AppUpdateState.Checking ||
+            _appUpdateState.value is AppUpdateState.Downloading
+        ) {
+            if (userInitiated) _showUpdateSheet.value = true
+            return
+        }
+        _appUpdateState.value = AppUpdateState.Checking(userInitiated = userInitiated)
+        viewModelScope.launch {
+            val result = updateManager.fetchLatestRelease()
+            result.onSuccess { release ->
+                val isNewer = GitHubUpdateManager.isNewerVersion(
+                    remoteTagOrVersion = release.tagName,
+                    currentVersion = BuildConfig.VERSION_NAME
+                )
+                if (isNewer) {
+                    _appUpdateState.value = AppUpdateState.UpdateAvailable(release)
+                    if (userInitiated) {
+                        _showUpdateSheet.value = true
+                    }
+                } else {
+                    prefsRepo.setDismissedUpdateTag(null)
+                    _appUpdateState.value = AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
+                }
+            }.onFailure { err ->
+                if (userInitiated) {
+                    _appUpdateState.value = AppUpdateState.Error(
+                        message = err.message ?: "Could not check GitHub for updates.",
+                        release = null,
+                        userInitiated = true
+                    )
+                } else {
+                    _appUpdateState.value = AppUpdateState.Idle
+                }
+            }
+        }
+    }
+
+    fun openUpdateSheet() {
+        _showUpdateSheet.value = true
+    }
+
+    fun closeUpdateSheet() {
+        _showUpdateSheet.value = false
+    }
+
+    fun dismissUpdateBanner(tagName: String) {
+        prefsRepo.setDismissedUpdateTag(tagName)
+    }
+
+    fun getReleasesPageUrl(): String = updateManager.getReleasesPageUrl()
+
+    fun startUpdateDownload(release: GitHubReleaseInfo) {
+        if (_appUpdateState.value is AppUpdateState.Downloading) return
+        _showUpdateSheet.value = true
+        _appUpdateState.value = AppUpdateState.Downloading(
+            release = release,
+            progress = 0f,
+            downloadedBytes = 0L,
+            totalBytes = release.apkSizeBytes
+        )
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            val result = updateManager.downloadReleaseApk(release) { progress, downloaded, total ->
+                _appUpdateState.value = AppUpdateState.Downloading(
+                    release = release,
+                    progress = progress,
+                    downloadedBytes = downloaded,
+                    totalBytes = total
+                )
+            }
+            result.onSuccess { file ->
+                _appUpdateState.value = AppUpdateState.Downloaded(
+                    release = release,
+                    apkFile = file
+                )
+            }.onFailure { err ->
+                _appUpdateState.value = AppUpdateState.Error(
+                    message = err.message ?: "Could not download the update.",
+                    release = release,
+                    userInitiated = true
+                )
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        val current = _appUpdateState.value
+        updateManager.cancelDownload()
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        if (current is AppUpdateState.Downloading) {
+            _appUpdateState.value = AppUpdateState.UpdateAvailable(current.release)
+        }
+    }
+
     override fun onCleared() {
+        updateDownloadJob?.cancel()
+        updateManager.cancelDownload()
         audioPlayer.release()
         surahAudioPlayer.release()
         super.onCleared()

@@ -64,6 +64,9 @@ class UserPreferencesRepository(context: Context) {
     private val _completedAdhkarToday = MutableStateFlow(getStoredCompletedAdhkar())
     val completedAdhkarToday: StateFlow<Set<String>> = _completedAdhkarToday.asStateFlow()
 
+    private val _duaCounts = MutableStateFlow(getStoredDuaCounts())
+    val duaCounts: StateFlow<Map<String, Int>> = _duaCounts.asStateFlow()
+
     private val _lastReadSurah = MutableStateFlow(getStoredLastReadSurah())
     val lastReadSurah: StateFlow<LastReadSurah?> = _lastReadSurah.asStateFlow()
 
@@ -94,6 +97,11 @@ class UserPreferencesRepository(context: Context) {
         prefs.getBoolean("has_completed_onboarding", false)
     )
     val hasCompletedOnboarding: StateFlow<Boolean> = _hasCompletedOnboarding.asStateFlow()
+
+    private val _dismissedUpdateTag = MutableStateFlow(
+        prefs.getString("dismissed_update_tag", null)
+    )
+    val dismissedUpdateTag: StateFlow<String?> = _dismissedUpdateTag.asStateFlow()
 
     // Persisted Tasbih State
     fun getTasbihPresetId(): String = prefs.getString("tasbih_preset_id", "subhanallah") ?: "subhanallah"
@@ -341,6 +349,39 @@ class UserPreferencesRepository(context: Context) {
         _completedAdhkarToday.value = current
     }
 
+    private fun getStoredDuaCounts(): Map<String, Int> {
+        val jsonStr = prefs.getString("dua_counts_json", "{}") ?: "{}"
+        val map = mutableMapOf<String, Int>()
+        try {
+            val obj = JSONObject(jsonStr)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = obj.optInt(key, 0)
+                if (value > 0) {
+                    map[key] = value
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return map
+    }
+
+    fun setDuaCount(duaId: String, count: Int) {
+        if (duaId.isBlank()) return
+        val clamped = count.coerceAtLeast(0)
+        val current = _duaCounts.value.toMutableMap()
+        if (clamped == 0) {
+            current.remove(duaId)
+        } else {
+            current[duaId] = clamped
+        }
+        val obj = JSONObject()
+        current.forEach { (id, value) -> obj.put(id, value) }
+        prefs.edit().putString("dua_counts_json", obj.toString()).apply()
+        _duaCounts.value = current
+    }
+
     fun setPreferDuaPager(preferPager: Boolean) {
         prefs.edit().putBoolean("prefer_dua_pager", preferPager).commit()
         _preferDuaPager.value = preferPager
@@ -375,6 +416,17 @@ class UserPreferencesRepository(context: Context) {
     fun setOnboardingCompleted(completed: Boolean) {
         prefs.edit().putBoolean("has_completed_onboarding", completed).commit()
         _hasCompletedOnboarding.value = completed
+    }
+
+    fun setDismissedUpdateTag(tag: String?) {
+        val editor = prefs.edit()
+        if (tag.isNullOrBlank()) {
+            editor.remove("dismissed_update_tag")
+        } else {
+            editor.putString("dismissed_update_tag", tag)
+        }
+        editor.commit()
+        _dismissedUpdateTag.value = tag?.takeIf { it.isNotBlank() }
     }
 
     private fun getStoredCustomTasbihPresets(): List<TasbihPreset> {

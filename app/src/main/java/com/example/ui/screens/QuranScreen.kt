@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -70,22 +71,12 @@ fun QuranScreen(
     val hubTabIndex by viewModel.quranHubTabIndex.collectAsState()
     val selectedReciter by viewModel.selectedReciter.collectAsState()
 
-    val continueItem = lastRead ?: LastReadSurah(
-        surahNumber = 1,
-        englishName = "Al-Faatiha",
-        arabicName = "سُورَةُ ٱلْفَاتِحَةِ",
-        numberOfAyahs = 7,
-        lastAyah = 1,
-        lastPage = 1,
-        totalPages = 604
-    )
-
     val hubTabs = listOf("Read", "Recitation")
     val hubPagerState = rememberPagerState(initialPage = hubTabIndex.coerceIn(0, 1), pageCount = { 2 })
 
     LaunchedEffect(hubTabIndex) {
         if (hubPagerState.currentPage != hubTabIndex) {
-            hubPagerState.animateScrollToPage(hubTabIndex.coerceIn(0, 1))
+            hubPagerState.scrollToPage(hubTabIndex.coerceIn(0, 1))
         }
     }
 
@@ -153,7 +144,7 @@ fun QuranScreen(
                 options = hubTabs,
                 selectedIndex = hubPagerState.currentPage,
                 onSelect = { idx ->
-                    scope.launch { hubPagerState.animateScrollToPage(idx) }
+                    scope.launch { hubPagerState.scrollToPage(idx) }
                 },
                 testTagPrefix = "quran_hub_tab"
             )
@@ -207,30 +198,35 @@ fun QuranScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             filterOptions.forEachIndexed { idx, label ->
                                 val selected = pagerState.currentPage == idx
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) colors.accentSoft else colors.card,
-                                    border = BorderStroke(
-                                        width = if (selected) 0.9.dp else 0.6.dp,
-                                        color = if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline.copy(alpha = 0.55f)
-                                    ),
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
-                                            scope.launch { pagerState.animateScrollToPage(idx) }
+                                            scope.launch { pagerState.scrollToPage(idx) }
                                         }
                                         .testTag("filter_surah_$idx")
                                 ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) colors.accent else colors.textSecondary,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (selected) colors.accentSoft else colors.card,
+                                        border = BorderStroke(
+                                            width = if (selected) 0.9.dp else 0.6.dp,
+                                            color = if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline.copy(alpha = 0.55f)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) colors.accent else colors.textSecondary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -291,13 +287,14 @@ fun QuranScreen(
                                     .testTag("quran_surah_list_$pageFilter"),
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
                             ) {
-                                if (pageIndex == 0 && searchQuery.isBlank()) {
+                                val savedLastRead = lastRead
+                                if (pageIndex == 0 && searchQuery.isBlank() && savedLastRead != null) {
                                     item(key = "quran_quick_resume") {
                                         Column {
                                             ContinueRecitingCard(
-                                                item = continueItem,
+                                                item = savedLastRead,
                                                 onClick = {
-                                                    viewModel.openSurah(continueItem.surahNumber, continueItem.lastAyah)
+                                                    viewModel.openSurah(savedLastRead.surahNumber, savedLastRead.lastAyah)
                                                 },
                                                 testTag = "quran_continue_pill"
                                             )
