@@ -336,7 +336,7 @@ fun UpdateProgressSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (updateState) {
-                            is AppUpdateState.Checking -> "Checking GitHub..."
+                            is AppUpdateState.Checking -> "Checking for updates..."
                             is AppUpdateState.UpToDate -> "You're up to date"
                             is AppUpdateState.Downloaded -> "Update downloaded"
                             is AppUpdateState.Downloading -> "Downloading update"
@@ -370,12 +370,6 @@ fun UpdateProgressSheet(
                                 )
                             }
                         }
-                    } else {
-                        Text(
-                            text = "Installed version v${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.textSecondary
-                        )
                     }
                 }
             }
@@ -405,7 +399,7 @@ fun UpdateProgressSheet(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Checking latest GitHub release for Deen Space...",
+                                    text = "Looking for the latest update...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary
                                 )
@@ -424,7 +418,7 @@ fun UpdateProgressSheet(
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
-                                    text = "You're running the latest release (v${updateState.currentVersion}).",
+                                    text = "You're on the latest version (v${updateState.currentVersion}).",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textPrimary
                                 )
@@ -535,7 +529,7 @@ fun UpdateProgressSheet(
 
                         AppUpdateState.Idle -> {
                             Text(
-                                text = "Check GitHub Releases directly inside Deen Space without leaving the app.",
+                                text = "Check for the latest version right inside the app.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary
                             )
@@ -645,7 +639,7 @@ fun UpdateProgressSheet(
                             .heightIn(min = 48.dp)
                     ) {
                         Text(
-                            text = "Open GitHub Release Page",
+                            text = "Open in Browser",
                             color = colors.textSecondary,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -683,7 +677,7 @@ fun UpdateProgressSheet(
                             .heightIn(min = 48.dp)
                     ) {
                         Text(
-                            text = "Open GitHub Releases",
+                            text = "Open in Browser",
                             color = colors.textSecondary,
                             style = MaterialTheme.typography.labelLarge
                         )

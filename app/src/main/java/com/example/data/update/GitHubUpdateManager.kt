@@ -191,13 +191,13 @@ class GitHubUpdateManager(
 
             httpClient.newCall(request).execute().use { response ->
                 when (response.code) {
-                    404 -> error("No public GitHub release found yet.")
-                    403 -> error("GitHub update check is temporarily rate-limited.")
-                    !in 200..299 -> error("Could not reach GitHub (HTTP ${response.code}).")
+                    404 -> error("No updates found yet.")
+                    403 -> error("Update check is temporarily unavailable. Try again shortly.")
+                    !in 200..299 -> error("Could not check for updates (HTTP ${response.code}).")
                 }
 
                 val body = response.body?.string().orEmpty()
-                if (body.isBlank()) error("Empty response from GitHub Releases.")
+                if (body.isBlank()) error("Could not read update details.")
 
                 val json = JSONObject(body)
                 val tagName = json.optString("tag_name").trim()

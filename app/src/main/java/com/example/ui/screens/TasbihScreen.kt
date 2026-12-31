@@ -54,6 +54,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -65,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -258,7 +260,7 @@ fun TasbihScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "All presets",
+                                        text = "Zikr list",
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Medium
                                         ),
@@ -326,38 +328,44 @@ fun TasbihScreen(
             }
         )
 
-        // Scrollable preset chips + "All" picker button
+        // Uniform, theme-aware zikr chip bar (text-only "All" + zikr items)
+        val unselectedChipColor = if (colors.isDark) colors.tonalFill else colors.card
+        val unselectedChipBorder = colors.hairline.copy(
+            alpha = when {
+                colors.isSepia -> 0.85f
+                colors.isDark -> 0.65f
+                else -> 0.55f
+            }
+        )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             item(key = "all_presets_chip") {
-                Surface(
-                    onClick = { showPresetPickerSheet = true },
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.tonalFill,
-                    border = BorderStroke(0.5.dp, colors.hairline.copy(alpha = 0.7f)),
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showPresetPickerSheet = true }
                         .testTag("tasbih_all_presets_chip")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = unselectedChipColor,
+                        border = BorderStroke(0.7.dp, unselectedChipBorder)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                            contentDescription = "Browse all presets",
-                            tint = colors.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
                         Text(
                             text = "All",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.1.sp
+                            ),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -365,26 +373,37 @@ fun TasbihScreen(
 
             items(allPresets, key = { it.id }) { item ->
                 val selected = item.id == preset.id
-                Surface(
-                    onClick = { viewModel.selectTasbihPreset(item) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) colors.accentSoft else colors.tonalFill,
-                    border = if (selected) {
-                        BorderStroke(1.dp, colors.accent.copy(alpha = 0.55f))
-                    } else null,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { viewModel.selectTasbihPreset(item) }
                         .testTag("tasbih_preset_${item.id}")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) colors.accentSoft else unselectedChipColor,
+                        border = BorderStroke(
+                            width = if (selected) 1.dp else 0.7.dp,
+                            color = if (selected) {
+                                colors.accent.copy(alpha = if (colors.isDark) 0.65f else 0.50f)
+                            } else {
+                                unselectedChipBorder
+                            }
+                        )
+                    ) {
                         Text(
                             text = item.transliteration,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                letterSpacing = 0.1.sp
+                            ),
                             color = if (selected) colors.accent else colors.textSecondary,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -427,7 +446,7 @@ fun TasbihScreen(
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                 } else {
                     Text(
                         text = preset.transliteration,
@@ -437,13 +456,15 @@ fun TasbihScreen(
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 if (preset.meaning.isNotBlank()) {
                     Text(
                         text = preset.meaning,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            lineHeight = 20.sp
+                        ),
                         color = colors.textTertiary,
                         textAlign = TextAlign.Center
                     )
@@ -713,7 +734,7 @@ fun TasbihScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Dhikr presets",
+                        text = "Zikr list",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textPrimary
                     )
@@ -909,9 +930,9 @@ private fun PresetSheetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 60.dp)
             .clickable(onClick = onSelect)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 13.dp)
             .testTag("tasbih_sheet_preset_${item.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -925,6 +946,7 @@ private fun PresetSheetRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(4.dp))
             val subtitle = buildString {
                 if (item.meaning.isNotBlank()) append(item.meaning)
                 if (isNotEmpty()) append(" · ")
@@ -933,10 +955,11 @@ private fun PresetSheetRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 19.sp
                 ),
                 color = colors.textSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -944,7 +967,7 @@ private fun PresetSheetRow(
         if (selected) {
             Icon(
                 imageVector = Icons.Filled.Check,
-                contentDescription = "Selected preset",
+                contentDescription = "Selected",
                 tint = colors.accent,
                 modifier = Modifier
                     .padding(horizontal = 6.dp)

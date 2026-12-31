@@ -306,7 +306,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_version_value"))
         composeRule.onNodeWithTag("settings_version_value", useUnmergedTree = true)
-            .assertTextEquals("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            .assertTextEquals(BuildConfig.VERSION_NAME)
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_check_updates_row"))
         composeRule.onNodeWithTag("settings_check_updates_row").assertExists()

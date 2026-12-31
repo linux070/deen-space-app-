@@ -142,8 +142,9 @@ fun QuranScreen(
 
             SegmentedSwitch(
                 options = hubTabs,
-                selectedIndex = hubPagerState.currentPage,
+                selectedIndex = hubTabIndex,
                 onSelect = { idx ->
+                    viewModel.setQuranHubTabIndex(idx)
                     scope.launch { hubPagerState.scrollToPage(idx) }
                 },
                 testTagPrefix = "quran_hub_tab"
@@ -152,6 +153,7 @@ fun QuranScreen(
 
         HorizontalPager(
             state = hubPagerState,
+            beyondViewportPageCount = 1,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -247,6 +249,7 @@ fun QuranScreen(
                     // Swipeable All / Meccan / Medinan pages
                     HorizontalPager(
                         state = pagerState,
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()

@@ -221,8 +221,6 @@ fun PlayerScreen(
     val playingSurahNumber by viewModel.playingSurahNumber.collectAsState()
     val isPlaying by viewModel.isSurahPlaying.collectAsState()
     val isPreparing by viewModel.isSurahPreparing.collectAsState()
-    val positionMs by viewModel.surahPositionMs.collectAsState()
-    val durationMs by viewModel.surahDurationMs.collectAsState()
     val downloadedSurahs by viewModel.downloadedSurahs.collectAsState()
     val downloadProgress by viewModel.surahDownloadProgress.collectAsState()
     val isBatchDownloading by viewModel.isBatchDownloadingSurahs.collectAsState()
@@ -432,6 +430,8 @@ fun PlayerScreen(
         ) {
             val activeNum = playingSurahNumber ?: 1
             val isOfflineActive = activeNum in downloadedSurahs
+            val positionMs by viewModel.surahPositionMs.collectAsState()
+            val durationMs by viewModel.surahDurationMs.collectAsState()
             NowPlayingSurahBar(
                 surahNumber = activeNum,
                 surahName = activeSurahMeta?.englishName ?: "Surah $activeNum",

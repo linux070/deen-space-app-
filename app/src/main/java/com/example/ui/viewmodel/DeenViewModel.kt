@@ -671,7 +671,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 if (userInitiated) {
                     _appUpdateState.value = AppUpdateState.Error(
-                        message = err.message ?: "Could not check GitHub for updates.",
+                        message = err.message ?: "Could not check for updates.",
                         release = null,
                         userInitiated = true
                     )

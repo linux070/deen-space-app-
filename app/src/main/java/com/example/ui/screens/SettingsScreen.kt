@@ -127,13 +127,13 @@ fun SettingsScreen(
         else -> null
     }
     val updateStatusText = when (val state = appUpdateState) {
-        is AppUpdateState.Checking -> "Checking GitHub Releases..."
-        is AppUpdateState.UpToDate -> "Up to date (v${state.currentVersion})"
+        is AppUpdateState.Checking -> "Checking for updates..."
+        is AppUpdateState.UpToDate -> "You're on the latest update"
         is AppUpdateState.UpdateAvailable -> "v${state.release.versionName} available · tap to update"
         is AppUpdateState.Downloading -> "Downloading update · ${(state.progress * 100f).toInt()}%"
-        is AppUpdateState.Downloaded -> "Ready to save & install v${state.release.versionName}"
+        is AppUpdateState.Downloaded -> "Ready to save & install"
         is AppUpdateState.Error -> state.message
-        AppUpdateState.Idle -> "Check GitHub Releases directly in-app"
+        AppUpdateState.Idle -> "Tap to check for updates"
     }
 
     Column(
@@ -503,7 +503,7 @@ fun SettingsScreen(
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                text = BuildConfig.VERSION_NAME,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
