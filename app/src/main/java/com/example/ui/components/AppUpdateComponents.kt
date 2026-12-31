@@ -6,19 +6,25 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,43 +34,46 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.update.AppUpdateState
 import com.example.data.update.GitHubReleaseInfo
@@ -258,10 +267,9 @@ fun UpdateTooltipBanner(
 }
 
 /**
- * In-app update sheet showing changelog, live progress slider, and zero-permission
- * Save APK / browser handoff actions.
+ * Refined, iOS-inspired centered update alert modal with hairline-divided actions,
+ * spring entrance animation, and smooth state morphing across Light, Sepia, and Dark themes.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateProgressSheet(
     updateState: AppUpdateState,
@@ -275,7 +283,6 @@ fun UpdateProgressSheet(
     val context = LocalContext.current
     val colors = DeenTheme.colors
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val pendingSaveFile: File? = (updateState as? AppUpdateState.Downloaded)?.apkFile
     val saveApkLauncher = rememberLauncherForActivityResult(
@@ -300,436 +307,505 @@ fun UpdateProgressSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.groupedBackground,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = Modifier.testTag("app_update_sheet")
-    ) {
-        val release = when (updateState) {
-            is AppUpdateState.UpdateAvailable -> updateState.release
-            is AppUpdateState.Downloading -> updateState.release
-            is AppUpdateState.Downloaded -> updateState.release
-            is AppUpdateState.Error -> updateState.release
-            else -> null
-        }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val scale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.90f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "update_modal_scale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "update_modal_alpha"
+    )
 
-        Column(
+    val canDismissOutside = updateState !is AppUpdateState.Downloading
+    val dividerColor = colors.hairline.copy(alpha = if (colors.isDark) 0.75f else 0.85f)
+    val borderColor = if (colors.isDark) {
+        Color.White.copy(alpha = 0.11f)
+    } else {
+        colors.hairline.copy(alpha = 0.65f)
+    }
+    val topSheenColor = if (colors.isDark) {
+        Color.White.copy(alpha = 0.045f)
+    } else {
+        Color.White.copy(alpha = if (colors.isSepia) 0.25f else 0.65f)
+    }
+
+    Dialog(
+        onDismissRequest = { if (canDismissOutside) onDismiss() },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = canDismissOutside,
+            dismissOnBackPress = canDismissOutside
+        )
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 32.dp),
+            contentAlignment = Alignment.Center
         ) {
-            // Header row with app icon + title
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_deen_space_logo),
-                    contentDescription = "Deen Space",
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when (updateState) {
-                            is AppUpdateState.Checking -> "Checking for updates..."
-                            is AppUpdateState.UpToDate -> "You're up to date"
-                            is AppUpdateState.Downloaded -> "Update downloaded"
-                            is AppUpdateState.Downloading -> "Downloading update"
-                            is AppUpdateState.Error -> "Update unavailable"
-                            else -> release?.title ?: "Deen Space Update"
-                        },
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (release != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            VersionPill("v${BuildConfig.VERSION_NAME}", isAccent = false)
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = colors.textTertiary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            VersionPill("v${release.versionName}", isAccent = true)
-                            if (release.apkSizeBytes > 0L) {
-                                Text(
-                                    text = "· ${GitHubUpdateManager.formatBytes(release.apkSizeBytes)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // State-specific content panel
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = colors.card,
-                border = BorderStroke(0.6.dp, colors.hairline.copy(alpha = 0.7f)),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(0.6.dp, borderColor),
+                shadowElevation = if (colors.isDark) 0.dp else 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 310.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                    }
+                    .testTag("app_update_sheet")
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(topSheenColor, Color.Transparent),
+                                startY = 0f,
+                                endY = 260f
+                            )
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    when (updateState) {
-                        is AppUpdateState.Checking -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = colors.accent,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "Looking for the latest update...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary
-                                )
+                    AnimatedContent(
+                        targetState = updateState,
+                        contentKey = { state ->
+                            when (state) {
+                                is AppUpdateState.Checking -> "checking"
+                                is AppUpdateState.UpToDate -> "uptodate"
+                                is AppUpdateState.UpdateAvailable -> "available"
+                                is AppUpdateState.Downloading -> "downloading"
+                                is AppUpdateState.Downloaded -> "downloaded"
+                                is AppUpdateState.Error -> "error"
+                                AppUpdateState.Idle -> "idle"
                             }
-                        }
-
-                        is AppUpdateState.UpToDate -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = "You're on the latest version (v${updateState.currentVersion}).",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textPrimary
-                                )
-                            }
-                        }
-
-                        is AppUpdateState.UpdateAvailable -> {
-                            Text(
-                                text = "WHAT'S NEW",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.9.sp
-                                ),
-                                color = colors.textTertiary
-                            )
-                            Text(
-                                text = updateState.release.releaseNotes,
-                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
-                                color = colors.textPrimary
-                            )
-                        }
-
-                        is AppUpdateState.Downloading -> {
-                            val pct = (updateState.progress * 100f).toInt().coerceIn(0, 100)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Downloading ${updateState.release.apkFileName}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                )
-                                Text(
-                                    text = "$pct%",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = colors.accent
-                                )
-                            }
-                            SmoothUpdateSlider(progress = updateState.progress)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = GitHubUpdateManager.formatBytes(updateState.downloadedBytes),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.textSecondary
-                                )
-                                Text(
-                                    text = if (updateState.totalBytes > 0L) {
-                                        GitHubUpdateManager.formatBytes(updateState.totalBytes)
-                                    } else {
-                                        "—"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-
-                        is AppUpdateState.Downloaded -> {
-                            SmoothUpdateSlider(progress = 1f)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "${updateState.release.apkFileName} is ready. Save it to Downloads, then tap it to finish installing.",
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                    color = colors.textPrimary
-                                )
-                            }
-                        }
-
-                        is AppUpdateState.Error -> {
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = colors.destructive,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = updateState.message,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                    color = colors.textPrimary
-                                )
-                            }
-                        }
-
-                        AppUpdateState.Idle -> {
-                            Text(
-                                text = "Check for the latest version right inside the app.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Action buttons
-            when (updateState) {
-                is AppUpdateState.UpdateAvailable -> {
-                    Button(
-                        onClick = { onStartDownload(updateState.release) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("update_sheet_download_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Update Now",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onLater != null) {
-                            OutlinedButton(
-                                onClick = { onLater(updateState.release.tagName) },
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(0.8.dp, colors.hairline),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("update_sheet_later_button")
-                            ) {
-                                Text(
-                                    text = "Later",
-                                    color = colors.textSecondary,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-
-                        TextButton(
-                            onClick = { openExternalUrl(context, updateState.release.apkDownloadUrl) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("update_sheet_browser_button")
+                        },
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "update_modal_content"
+                    ) { modalState ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Browser",
-                                color = colors.textSecondary,
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            // Centered content body
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 24.dp,
+                                        end = 24.dp,
+                                        top = 26.dp,
+                                        bottom = 22.dp
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                // Clean top emblem
+                                when (modalState) {
+                                    is AppUpdateState.Checking -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .clip(RoundedCornerShape(15.dp))
+                                                .background(colors.accentSoft.copy(alpha = if (colors.isDark) 0.5f else 0.7f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = colors.accent,
+                                                strokeWidth = 2.4.dp,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+
+                                    is AppUpdateState.UpToDate, is AppUpdateState.Downloaded -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.13f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = colors.accent,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
+                                    }
+
+                                    is AppUpdateState.Error -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.destructive.copy(alpha = if (colors.isDark) 0.18f else 0.12f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = colors.destructive,
+                                                modifier = Modifier.size(27.dp)
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(15.dp),
+                                            border = BorderStroke(0.6.dp, borderColor),
+                                            shadowElevation = if (colors.isDark) 0.dp else 4.dp
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.ic_deen_space_logo),
+                                                contentDescription = "Deen Space",
+                                                modifier = Modifier
+                                                    .size(54.dp)
+                                                    .clip(RoundedCornerShape(15.dp))
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                // Crisp centered title
+                                Text(
+                                    text = when (modalState) {
+                                        is AppUpdateState.Checking -> "Checking for Update"
+                                        is AppUpdateState.UpToDate -> "Up to Date"
+                                        is AppUpdateState.Downloaded -> "Ready to Install"
+                                        is AppUpdateState.Downloading -> "Downloading Update"
+                                        is AppUpdateState.Error -> "Update Unavailable"
+                                        else -> "Update Available"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 19.sp,
+                                        lineHeight = 24.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.35).sp
+                                    ),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                // State-specific concise copy / progress
+                                when (modalState) {
+                                    is AppUpdateState.Checking -> {
+                                        Text(
+                                            text = "One moment\u2026",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp
+                                            ),
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    is AppUpdateState.UpToDate -> {
+                                        Text(
+                                            text = "You are running the latest version of Deen Space.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp
+                                            ),
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    is AppUpdateState.UpdateAvailable -> {
+                                        val sizeLabel = if (modalState.release.apkSizeBytes > 0L) {
+                                            " \u00B7 ${GitHubUpdateManager.formatBytes(modalState.release.apkSizeBytes)}"
+                                        } else {
+                                            ""
+                                        }
+                                        VersionPill(
+                                            text = "Version ${modalState.release.versionName}$sizeLabel",
+                                            isAccent = true
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = "A new version of Deen Space is ready to download and install.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 19.sp
+                                            ),
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    is AppUpdateState.Downloading -> {
+                                        val pct = (modalState.progress * 100f).toInt().coerceIn(0, 100)
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        SmoothUpdateSlider(progress = modalState.progress)
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "$pct%",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = colors.accent
+                                            )
+                                            val totalText = if (modalState.totalBytes > 0L) {
+                                                " / ${GitHubUpdateManager.formatBytes(modalState.totalBytes)}"
+                                            } else {
+                                                ""
+                                            }
+                                            Text(
+                                                text = "${GitHubUpdateManager.formatBytes(modalState.downloadedBytes)}$totalText",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
+
+                                    is AppUpdateState.Downloaded -> {
+                                        Text(
+                                            text = "Save the update file to your device, then tap it to finish installing.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 19.sp
+                                            ),
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    is AppUpdateState.Error -> {
+                                        Text(
+                                            text = modalState.message,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 19.sp
+                                            ),
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+
+                                    AppUpdateState.Idle -> {
+                                        Text(
+                                            text = "Check for the latest version of Deen Space.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp
+                                            ),
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Signature iOS hairline-divided action bar
+                            HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
+
+                            when (modalState) {
+                                is AppUpdateState.UpdateAvailable -> {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                    ) {
+                                        AlertActionButton(
+                                            text = "Later",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("update_sheet_later_button"),
+                                            onClick = {
+                                                if (onLater != null) {
+                                                    onLater(modalState.release.tagName)
+                                                } else {
+                                                    onDismiss()
+                                                }
+                                            }
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(0.6.dp)
+                                                .fillMaxHeight()
+                                                .background(dividerColor)
+                                        )
+                                        AlertActionButton(
+                                            text = "Update Now",
+                                            color = colors.accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("update_sheet_download_button"),
+                                            onClick = { onStartDownload(modalState.release) }
+                                        )
+                                    }
+                                }
+
+                                is AppUpdateState.Downloading -> {
+                                    AlertActionButton(
+                                        text = "Cancel",
+                                        color = colors.destructive,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("update_sheet_cancel_button"),
+                                        onClick = onCancelDownload
+                                    )
+                                }
+
+                                is AppUpdateState.Downloaded -> {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        AlertActionButton(
+                                            text = "Save Update",
+                                            color = colors.accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("update_sheet_save_apk_button"),
+                                            onClick = { saveApkLauncher.launch(modalState.release.apkFileName) }
+                                        )
+                                        HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
+                                        AlertActionButton(
+                                            text = "Open in Browser",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = { openExternalUrl(context, modalState.release.htmlUrl) }
+                                        )
+                                    }
+                                }
+
+                                is AppUpdateState.Error -> {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(IntrinsicSize.Min)
+                                        ) {
+                                            AlertActionButton(
+                                                text = "Close",
+                                                color = colors.textSecondary,
+                                                fontWeight = FontWeight.Normal,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = onDismiss
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(0.6.dp)
+                                                    .fillMaxHeight()
+                                                    .background(dividerColor)
+                                            )
+                                            AlertActionButton(
+                                                text = "Try Again",
+                                                color = colors.accent,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("update_sheet_retry_button"),
+                                                onClick = {
+                                                    val r = modalState.release
+                                                    if (r != null) onStartDownload(r) else onRetryCheck()
+                                                }
+                                            )
+                                        }
+                                        if (modalState.release != null) {
+                                            HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
+                                            AlertActionButton(
+                                                text = "Open in Browser",
+                                                color = colors.textSecondary,
+                                                fontWeight = FontWeight.Normal,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                onClick = {
+                                                    openExternalUrl(
+                                                        context,
+                                                        modalState.release?.htmlUrl ?: releasesPageUrl
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                is AppUpdateState.Checking -> {
+                                    AlertActionButton(
+                                        text = "Cancel",
+                                        color = colors.textSecondary,
+                                        fontWeight = FontWeight.Normal,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = onDismiss
+                                    )
+                                }
+
+                                is AppUpdateState.UpToDate, AppUpdateState.Idle -> {
+                                    AlertActionButton(
+                                        text = "OK",
+                                        color = colors.accent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = onDismiss
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-
-                is AppUpdateState.Downloading -> {
-                    OutlinedButton(
-                        onClick = onCancelDownload,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(0.8.dp, colors.hairline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("update_sheet_cancel_button")
-                    ) {
-                        Text(
-                            text = "Cancel Download",
-                            color = colors.textSecondary,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-
-                is AppUpdateState.Downloaded -> {
-                    Button(
-                        onClick = { saveApkLauncher.launch(updateState.release.apkFileName) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("update_sheet_save_apk_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SaveAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Save APK to Device",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    }
-
-                    TextButton(
-                        onClick = { openExternalUrl(context, updateState.release.htmlUrl) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = "Open in Browser",
-                            color = colors.textSecondary,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-
-                is AppUpdateState.Error -> {
-                    Button(
-                        onClick = {
-                            val r = updateState.release
-                            if (r != null) onStartDownload(r) else onRetryCheck()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("update_sheet_retry_button")
-                    ) {
-                        Text(
-                            text = "Try Again",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    }
-
-                    TextButton(
-                        onClick = {
-                            openExternalUrl(context, updateState.release?.htmlUrl ?: releasesPageUrl)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = "Open in Browser",
-                            color = colors.textSecondary,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-
-                is AppUpdateState.UpToDate, AppUpdateState.Idle -> {
-                    Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = "Done",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    }
-                }
-
-                is AppUpdateState.Checking -> Unit
             }
         }
+    }
+}
+
+@Composable
+private fun AlertActionButton(
+    text: String,
+    color: Color,
+    fontWeight: FontWeight,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 16.sp,
+                fontWeight = fontWeight,
+                letterSpacing = (-0.15).sp
+            ),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -747,7 +823,7 @@ private fun SmoothUpdateSlider(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(8.dp)
+            .height(5.dp)
             .clip(CircleShape)
             .background(colors.tonalFill)
             .testTag("update_progress_slider")
@@ -779,16 +855,18 @@ private fun VersionPill(
     val colors = DeenTheme.colors
     Surface(
         shape = CircleShape,
-        color = if (isAccent) colors.accentSoft else colors.tonalFill
+        color = if (isAccent) colors.accentSoft.copy(alpha = if (colors.isDark) 0.55f else 0.78f) else colors.tonalFill
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum"
+                fontFeatureSettings = "tnum",
+                letterSpacing = 0.1.sp
             ),
             color = if (isAccent) colors.accent else colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
         )
     }
 }
