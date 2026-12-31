@@ -1,11 +1,13 @@
 package com.example.ui.components
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -51,11 +53,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,14 +76,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.update.AppUpdateState
 import com.example.data.update.GitHubReleaseInfo
-import com.example.data.update.GitHubUpdateManager
 import com.example.ui.theme.DeenTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -167,38 +168,25 @@ fun UpdateTooltipBanner(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when (updateState) {
-                                is AppUpdateState.Downloading -> "DOWNLOADING UPDATE"
-                                is AppUpdateState.Downloaded -> "READY TO SAVE"
-                                else -> "UPDATE AVAILABLE"
+                                is AppUpdateState.Downloading -> "Downloading Update"
+                                is AppUpdateState.Downloaded -> "Update Ready"
+                                else -> "Update Available"
                             },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.9.sp
-                            ),
-                            color = colors.accent
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Deen Space v${release.versionName}",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
+                                fontWeight = FontWeight.SemiBold
                             ),
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         val subtitle = when (updateState) {
                             is AppUpdateState.Downloading -> {
                                 val pct = (updateState.progress * 100f).toInt().coerceIn(0, 100)
-                                "${GitHubUpdateManager.formatBytes(updateState.downloadedBytes)} / ${GitHubUpdateManager.formatBytes(updateState.totalBytes)} · $pct%"
+                                "Updating… $pct%"
                             }
-                            is AppUpdateState.Downloaded -> "Tap to save APK & install"
-                            else -> if (release.apkSizeBytes > 0L) {
-                                "New release ready · ${GitHubUpdateManager.formatBytes(release.apkSizeBytes)}"
-                            } else {
-                                "A newer version is ready inside Deen Space"
-                            }
+                            is AppUpdateState.Downloaded -> "Ready to finish updating"
+                            else -> "A newer version is ready to install"
                         }
                         Text(
                             text = subtitle,
@@ -236,9 +224,8 @@ fun UpdateTooltipBanner(
                     ) {
                         Text(
                             text = when (updateState) {
-                                is AppUpdateState.Downloading -> "View Progress"
-                                is AppUpdateState.Downloaded -> "Save APK"
-                                else -> "Update Now"
+                                is AppUpdateState.Downloading -> "View"
+                                else -> "Install Now"
                             },
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1
@@ -282,29 +269,45 @@ fun UpdateProgressSheet(
 ) {
     val context = LocalContext.current
     val colors = DeenTheme.colors
-    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val pendingSaveFile: File? = (updateState as? AppUpdateState.Downloaded)?.apkFile
-    val saveApkLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
-    ) { targetUri ->
-        val sourceFile = pendingSaveFile
-        if (targetUri != null && sourceFile != null && sourceFile.exists()) {
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(targetUri)?.use { out ->
-                            sourceFile.inputStream().use { input -> input.copyTo(out) }
-                        } ?: error("Could not open destination file")
-                    }.isSuccess
+    var awaitingInstallPermission by remember { mutableStateOf(false) }
+    var autoLaunchedFilePath by remember { mutableStateOf<String?>(null) }
+
+    // Automatically launch Android's native update prompt as soon as the download completes
+    // (or request the one-time "Install unknown apps" toggle if not yet allowed).
+    LaunchedEffect(updateState) {
+        if (updateState is AppUpdateState.Downloaded) {
+            val filePath = updateState.apkFile.absolutePath
+            if (autoLaunchedFilePath != filePath) {
+                autoLaunchedFilePath = filePath
+                if (canInstallPackages(context)) {
+                    awaitingInstallPermission = false
+                    launchInAppApkInstaller(context, updateState.apkFile)
+                } else {
+                    awaitingInstallPermission = true
                 }
-                Toast.makeText(
-                    context,
-                    if (saved) "APK saved — tap it in Downloads/Files to install" else "Could not save APK file",
-                    Toast.LENGTH_LONG
-                ).show()
+            }
+        } else if (updateState !is AppUpdateState.Downloading) {
+            awaitingInstallPermission = false
+            autoLaunchedFilePath = null
+        }
+    }
+
+    // Resume directly into the native Android Update dialog once the user grants install permission.
+    DisposableEffect(lifecycleOwner, updateState, awaitingInstallPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                awaitingInstallPermission &&
+                updateState is AppUpdateState.Downloaded &&
+                canInstallPackages(context)
+            ) {
+                awaitingInstallPermission = false
+                launchInAppApkInstaller(context, updateState.apkFile)
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var entered by remember { mutableStateOf(false) }
@@ -487,8 +490,12 @@ fun UpdateProgressSheet(
                                     text = when (modalState) {
                                         is AppUpdateState.Checking -> "Checking for Update"
                                         is AppUpdateState.UpToDate -> "Up to Date"
-                                        is AppUpdateState.Downloaded -> "Ready to Install"
-                                        is AppUpdateState.Downloading -> "Downloading Update"
+                                        is AppUpdateState.Downloaded -> if (awaitingInstallPermission) {
+                                            "Allow Installs"
+                                        } else {
+                                            "Ready to Install"
+                                        }
+                                        is AppUpdateState.Downloading -> "Updating"
                                         is AppUpdateState.Error -> "Update Unavailable"
                                         else -> "Update Available"
                                     },
@@ -504,7 +511,7 @@ fun UpdateProgressSheet(
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
-                                // State-specific concise copy / progress
+                                // State-specific minimal copy / progress
                                 when (modalState) {
                                     is AppUpdateState.Checking -> {
                                         Text(
@@ -520,7 +527,7 @@ fun UpdateProgressSheet(
 
                                     is AppUpdateState.UpToDate -> {
                                         Text(
-                                            text = "You are running the latest version of Deen Space.",
+                                            text = "You have the latest update.",
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontSize = 14.sp,
                                                 lineHeight = 20.sp
@@ -531,21 +538,11 @@ fun UpdateProgressSheet(
                                     }
 
                                     is AppUpdateState.UpdateAvailable -> {
-                                        val sizeLabel = if (modalState.release.apkSizeBytes > 0L) {
-                                            " \u00B7 ${GitHubUpdateManager.formatBytes(modalState.release.apkSizeBytes)}"
-                                        } else {
-                                            ""
-                                        }
-                                        VersionPill(
-                                            text = "Version ${modalState.release.versionName}$sizeLabel",
-                                            isAccent = true
-                                        )
-                                        Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = "A new version of Deen Space is ready to download and install.",
+                                            text = "A newer version is ready to install.",
                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 13.5.sp,
-                                                lineHeight = 19.sp
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp
                                             ),
                                             color = colors.textSecondary,
                                             textAlign = TextAlign.Center
@@ -557,40 +554,27 @@ fun UpdateProgressSheet(
                                         Spacer(modifier = Modifier.height(6.dp))
                                         SmoothUpdateSlider(progress = modalState.progress)
                                         Spacer(modifier = Modifier.height(10.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "$pct%",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = colors.accent
-                                            )
-                                            val totalText = if (modalState.totalBytes > 0L) {
-                                                " / ${GitHubUpdateManager.formatBytes(modalState.totalBytes)}"
-                                            } else {
-                                                ""
-                                            }
-                                            Text(
-                                                text = "${GitHubUpdateManager.formatBytes(modalState.downloadedBytes)}$totalText",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = colors.textSecondary
-                                            )
-                                        }
+                                        Text(
+                                            text = "$pct%",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = colors.accent,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
 
                                     is AppUpdateState.Downloaded -> {
                                         Text(
-                                            text = "Save the update file to your device, then tap it to finish installing.",
+                                            text = if (awaitingInstallPermission) {
+                                                "Allow installs from this app once to finish updating."
+                                            } else {
+                                                "Tap Install Now to apply the update."
+                                            },
                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 13.5.sp,
-                                                lineHeight = 19.sp
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp
                                             ),
                                             color = colors.textSecondary,
                                             textAlign = TextAlign.Center
@@ -611,7 +595,7 @@ fun UpdateProgressSheet(
 
                                     AppUpdateState.Idle -> {
                                         Text(
-                                            text = "Check for the latest version of Deen Space.",
+                                            text = "Check if a newer update is ready.",
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontSize = 14.sp,
                                                 lineHeight = 20.sp
@@ -655,7 +639,7 @@ fun UpdateProgressSheet(
                                                 .background(dividerColor)
                                         )
                                         AlertActionButton(
-                                            text = "Update Now",
+                                            text = "Install Now",
                                             color = colors.accent,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
@@ -668,7 +652,7 @@ fun UpdateProgressSheet(
 
                                 is AppUpdateState.Downloading -> {
                                     AlertActionButton(
-                                        text = "Cancel",
+                                        text = "Not Now",
                                         color = colors.destructive,
                                         fontWeight = FontWeight.Medium,
                                         modifier = Modifier
@@ -679,81 +663,81 @@ fun UpdateProgressSheet(
                                 }
 
                                 is AppUpdateState.Downloaded -> {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                    ) {
                                         AlertActionButton(
-                                            text = "Save Update",
+                                            text = "Not Now",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = onDismiss
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(0.6.dp)
+                                                .fillMaxHeight()
+                                                .background(dividerColor)
+                                        )
+                                        AlertActionButton(
+                                            text = if (awaitingInstallPermission) "Allow" else "Install Now",
                                             color = colors.accent,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
-                                                .fillMaxWidth()
+                                                .weight(1f)
                                                 .testTag("update_sheet_save_apk_button"),
-                                            onClick = { saveApkLauncher.launch(modalState.release.apkFileName) }
-                                        )
-                                        HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
-                                        AlertActionButton(
-                                            text = "Open in Browser",
-                                            color = colors.textSecondary,
-                                            fontWeight = FontWeight.Normal,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            onClick = { openExternalUrl(context, modalState.release.htmlUrl) }
+                                            onClick = {
+                                                if (canInstallPackages(context)) {
+                                                    awaitingInstallPermission = false
+                                                    launchInAppApkInstaller(context, modalState.apkFile)
+                                                } else {
+                                                    awaitingInstallPermission = true
+                                                    openUnknownAppSourcesSettings(context)
+                                                }
+                                            }
                                         )
                                     }
                                 }
 
                                 is AppUpdateState.Error -> {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        Row(
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                    ) {
+                                        AlertActionButton(
+                                            text = "Not Now",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = onDismiss
+                                        )
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(IntrinsicSize.Min)
-                                        ) {
-                                            AlertActionButton(
-                                                text = "Close",
-                                                color = colors.textSecondary,
-                                                fontWeight = FontWeight.Normal,
-                                                modifier = Modifier.weight(1f),
-                                                onClick = onDismiss
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(0.6.dp)
-                                                    .fillMaxHeight()
-                                                    .background(dividerColor)
-                                            )
-                                            AlertActionButton(
-                                                text = "Try Again",
-                                                color = colors.accent,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("update_sheet_retry_button"),
-                                                onClick = {
-                                                    val r = modalState.release
-                                                    if (r != null) onStartDownload(r) else onRetryCheck()
-                                                }
-                                            )
-                                        }
-                                        if (modalState.release != null) {
-                                            HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
-                                            AlertActionButton(
-                                                text = "Open in Browser",
-                                                color = colors.textSecondary,
-                                                fontWeight = FontWeight.Normal,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                onClick = {
-                                                    openExternalUrl(
-                                                        context,
-                                                        modalState.release?.htmlUrl ?: releasesPageUrl
-                                                    )
-                                                }
-                                            )
-                                        }
+                                                .width(0.6.dp)
+                                                .fillMaxHeight()
+                                                .background(dividerColor)
+                                        )
+                                        AlertActionButton(
+                                            text = "Try Again",
+                                            color = colors.accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("update_sheet_retry_button"),
+                                            onClick = {
+                                                val r = modalState.release
+                                                if (r != null) onStartDownload(r) else onRetryCheck()
+                                            }
+                                        )
                                     }
                                 }
 
                                 is AppUpdateState.Checking -> {
                                     AlertActionButton(
-                                        text = "Cancel",
+                                        text = "Not Now",
                                         color = colors.textSecondary,
                                         fontWeight = FontWeight.Normal,
                                         modifier = Modifier.fillMaxWidth(),
@@ -847,41 +831,47 @@ private fun SmoothUpdateSlider(
     }
 }
 
-@Composable
-private fun VersionPill(
-    text: String,
-    isAccent: Boolean
-) {
-    val colors = DeenTheme.colors
-    Surface(
-        shape = CircleShape,
-        color = if (isAccent) colors.accentSoft.copy(alpha = if (colors.isDark) 0.55f else 0.78f) else colors.tonalFill
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-                letterSpacing = 0.1.sp
-            ),
-            color = if (isAccent) colors.accent else colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
-        )
+
+private fun canInstallPackages(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.packageManager.canRequestPackageInstalls()
+    } else {
+        true
     }
 }
 
-private fun openExternalUrl(context: Context, url: String) {
-    if (!GitHubUpdateManager.isTrustedGitHubHttpsUrl(url)) {
-        Toast.makeText(context, "Blocked untrusted link", Toast.LENGTH_SHORT).show()
-        return
-    }
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+private fun openUnknownAppSourcesSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val intent = Intent(
+        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        Uri.parse("package:${context.packageName}")
+    ).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
         context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "Open Settings to allow app installs", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun launchInAppApkInstaller(context: Context, apkFile: File) {
+    if (!apkFile.exists()) {
+        Toast.makeText(context, "Update file not found. Try again.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    try {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(installIntent)
     } catch (_: Exception) {
-        Toast.makeText(context, "Could not open browser", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Could not open installer", Toast.LENGTH_SHORT).show()
     }
 }
