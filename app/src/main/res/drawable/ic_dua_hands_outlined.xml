@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Left raised cupped palm in supplication (Du'a) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M11.2,17.2 L11.2,8.4 C11.2,7.3 10.3,6.5 9.3,6.5 C8.5,6.5 7.9,7.1 7.8,7.9 L7.3,12.2 L5.9,10.3 C5.3,9.5 4.2,9.4 3.5,10 C2.8,10.6 2.7,11.6 3.2,12.4 L6.4,17.5 C7.2,18.7 8.4,19.4 9.8,19.4 L11.2,19.4 Z"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+    <!-- Right raised cupped palm in supplication (Du'a) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12.8,17.2 L12.8,8.4 C12.8,7.3 13.7,6.5 14.7,6.5 C15.5,6.5 16.1,7.1 16.2,7.9 L16.7,12.2 L18.1,10.3 C18.7,9.5 19.8,9.4 20.5,10 C21.2,10.6 21.3,11.6 20.8,12.4 L17.6,17.5 C16.8,18.7 15.6,19.4 14.2,19.4 L12.8,19.4 Z"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+    <!-- Subtle inner palm lines -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M9.6,12.6 L9.6,15.6"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.35" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M14.4,12.6 L14.4,15.6"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.35" />
+    <!-- Small rising light/prayer dot above hands -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,3.4 L12,4.4"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.75" />
+</vector>

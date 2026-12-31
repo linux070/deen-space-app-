@@ -1,0 +1,623 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.audio.QuranAudioPlayer
+import com.example.audio.QuranReciter
+import com.example.audio.SurahAudioPlayer
+import com.example.data.model.AllahName
+import com.example.data.model.BookmarkedAyah
+import com.example.data.model.DailyVerse
+import com.example.data.model.DuaItem
+import com.example.data.model.LastReadSurah
+import com.example.data.model.SurahDetail
+import com.example.data.model.SurahMeta
+import com.example.data.model.TasbihPreset
+import com.example.data.repository.AppThemeMode
+import com.example.data.repository.DeenDataRepository
+import com.example.data.repository.UserPreferencesRepository
+import com.example.ui.theme.AppFontFamily
+import com.example.ui.theme.ArabicLineSpacing
+import com.example.ui.theme.ArabicScriptFont
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Quran : Screen
+    data object Player : Screen
+    data class SurahReader(val surahNumber: Int, val targetAyah: Int = 1) : Screen
+    data object Duas : Screen
+    data object DailyGuidance : Screen
+    data class DuaCategory(val categoryId: String, val title: String, val targetDuaId: String? = null) : Screen
+    data object Tasbih : Screen
+    data object Names : Screen
+    data object Settings : Screen
+    data object Bookmarks : Screen
+    data object IslamicCalendar : Screen
+    data object WireframeSlides : Screen
+    data object NowPlaying : Screen
+}
+
+class DeenViewModel(application: Application) : AndroidViewModel(application) {
+    private val dataRepo = DeenDataRepository(application)
+    private val prefsRepo = UserPreferencesRepository(application)
+    private val audioPlayer = QuranAudioPlayer(application)
+    private val surahAudioPlayer = SurahAudioPlayer(application)
+
+    val playingAyahKey: StateFlow<String?> = audioPlayer.playingAyahKey
+    val isAudioBuffering: StateFlow<Boolean> = audioPlayer.isBuffering
+    val isAudioPaused: StateFlow<Boolean> = audioPlayer.isPaused
+    val audioPlaybackError: StateFlow<String?> = audioPlayer.audioError
+    private val _isContinuousRecitation = MutableStateFlow(false)
+    val isContinuousRecitation: StateFlow<Boolean> = _isContinuousRecitation.asStateFlow()
+
+    val playingSurahNumber: StateFlow<Int?> = surahAudioPlayer.playingSurahNumber
+    val isSurahPlaying: StateFlow<Boolean> = surahAudioPlayer.isPlaying
+    val isSurahPreparing: StateFlow<Boolean> = surahAudioPlayer.isPreparing
+    val surahPositionMs: StateFlow<Long> = surahAudioPlayer.positionMs
+    val surahDurationMs: StateFlow<Long> = surahAudioPlayer.durationMs
+    val downloadedSurahs: StateFlow<Set<Int>> = surahAudioPlayer.downloadedSurahs
+    val surahDownloadProgress: StateFlow<Map<Int, Float>> = surahAudioPlayer.downloadingProgress
+    val isBatchDownloadingSurahs: StateFlow<Boolean> = surahAudioPlayer.isBatchDownloading
+    val offlineAudioBytes: StateFlow<Long> = surahAudioPlayer.offlineStorageBytes
+    val surahAudioError: StateFlow<String?> = surahAudioPlayer.surahError
+
+    // Backstack navigation
+    private val _screenStack = mutableStateListOf<Screen>(Screen.Home)
+    val currentScreen: Screen get() = _screenStack.lastOrNull() ?: Screen.Home
+
+    /** Switch bottom navigation root tabs cleanly like a native mobile app. */
+    fun selectTab(root: Screen) {
+        if (_screenStack.size == 1 && _screenStack.first() == root) return
+        _screenStack.clear()
+        _screenStack.add(root)
+    }
+
+    /** Push a detail/sub-screen on top of the current view. */
+    fun navigateTo(screen: Screen) {
+        if (_screenStack.lastOrNull() != screen) {
+            _screenStack.add(screen)
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        if (_screenStack.size > 1) {
+            if (_screenStack.lastOrNull() is Screen.SurahReader) {
+                stopRecitation()
+            }
+            _screenStack.removeAt(_screenStack.size - 1)
+            return true
+        }
+        return false
+    }
+
+    // Daily Verse
+    val todayVerse: DailyVerse = dataRepo.getTodayVerse()
+
+    // Quran state
+    private val _surahs = mutableStateOf<List<SurahMeta>>(emptyList())
+    val surahs: State<List<SurahMeta>> = _surahs
+
+    private val _quranSearchQuery = mutableStateOf("")
+    val quranSearchQuery: State<String> = _quranSearchQuery
+
+    private val _selectedRevelationFilter = mutableStateOf("all")
+    val selectedRevelationFilter: State<String> = _selectedRevelationFilter
+
+    private val _quranHubTabIndex = MutableStateFlow(0)
+    val quranHubTabIndex: StateFlow<Int> = _quranHubTabIndex.asStateFlow()
+
+    private val _currentSurahDetail = mutableStateOf<SurahDetail?>(null)
+    val currentSurahDetail: State<SurahDetail?> = _currentSurahDetail
+
+    private val _isLoadingSurah = mutableStateOf(false)
+    val isLoadingSurah: State<Boolean> = _isLoadingSurah
+
+    // Duas state
+    private val _duas = mutableStateOf<List<DuaItem>>(emptyList())
+    val duas: State<List<DuaItem>> = _duas
+
+    private val _duaSearchQuery = mutableStateOf("")
+    val duaSearchQuery: State<String> = _duaSearchQuery
+
+    // 99 Names state
+    private val _namesOfAllah = mutableStateOf<List<AllahName>>(emptyList())
+    val namesOfAllah: State<List<AllahName>> = _namesOfAllah
+
+    private val _namesSearchQuery = mutableStateOf("")
+    val namesSearchQuery: State<String> = _namesSearchQuery
+
+    // Tasbih persisted state
+    val tasbihPresets: List<TasbihPreset> = dataRepo.tasbihPresets
+    val customTasbihPresets: StateFlow<List<TasbihPreset>> = prefsRepo.customTasbihPresets
+    val allTasbihPresets: StateFlow<List<TasbihPreset>> = prefsRepo.customTasbihPresets
+        .map { custom -> dataRepo.tasbihPresets + custom }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = dataRepo.tasbihPresets + prefsRepo.customTasbihPresets.value
+        )
+
+    private val initialPreset = (dataRepo.tasbihPresets + prefsRepo.customTasbihPresets.value)
+        .find { it.id == prefsRepo.getTasbihPresetId() }
+        ?: tasbihPresets.first()
+
+    private val _selectedTasbihPreset = mutableStateOf(initialPreset)
+    val selectedTasbihPreset: State<TasbihPreset> = _selectedTasbihPreset
+
+    private val _tasbihCount = mutableIntStateOf(prefsRepo.getTasbihCount())
+    val tasbihCount: State<Int> = _tasbihCount
+
+    private val _tasbihTarget = mutableIntStateOf(prefsRepo.getTasbihTarget().coerceAtLeast(1))
+    val tasbihTarget: State<Int> = _tasbihTarget
+
+    private val _tasbihLaps = mutableIntStateOf(prefsRepo.getTasbihLaps())
+    val tasbihLaps: State<Int> = _tasbihLaps
+
+    private val _tasbihTotal = mutableIntStateOf(prefsRepo.getTasbihTotal())
+    val tasbihTotal: State<Int> = _tasbihTotal
+
+    // Preferences flows
+    val themeMode: StateFlow<AppThemeMode> = prefsRepo.themeMode
+    val appFontFamily: StateFlow<AppFontFamily> = prefsRepo.appFontFamily
+    val arabicScriptFont: StateFlow<ArabicScriptFont> = prefsRepo.arabicScriptFont
+    val arabicLineSpacing: StateFlow<ArabicLineSpacing> = prefsRepo.arabicLineSpacing
+    val arabicFontSize: StateFlow<Float> = prefsRepo.arabicFontSize
+    val translationFontSize: StateFlow<Float> = prefsRepo.translationFontSize
+    val showTransliteration: StateFlow<Boolean> = prefsRepo.showTransliteration
+    val showTranslation: StateFlow<Boolean> = prefsRepo.showTranslation
+    val hapticFeedback: StateFlow<Boolean> = prefsRepo.hapticFeedback
+    val favoriteDuaIds: StateFlow<Set<String>> = prefsRepo.favoriteDuaIds
+    val bookmarkedAyahs: StateFlow<List<BookmarkedAyah>> = prefsRepo.bookmarkedAyahs
+    val completedAdhkarToday: StateFlow<Set<String>> = prefsRepo.completedAdhkarToday
+    val lastReadSurah: StateFlow<LastReadSurah?> = prefsRepo.lastReadSurah
+    val preferDuaPager: StateFlow<Boolean> = prefsRepo.preferDuaPager
+    val preferQuranMushafMode: StateFlow<Boolean> = prefsRepo.preferQuranMushafMode
+    val keepScreenOn: StateFlow<Boolean> = prefsRepo.keepScreenOn
+    val autoTrackReading: StateFlow<Boolean> = prefsRepo.autoTrackReading
+    val hijriDayOffset: StateFlow<Int> = prefsRepo.hijriDayOffset
+    val selectedReciter: StateFlow<QuranReciter> = prefsRepo.selectedReciter
+    val hasCompletedOnboarding: StateFlow<Boolean> = prefsRepo.hasCompletedOnboarding
+
+    init {
+        loadInitialData()
+        surahAudioPlayer.refreshOfflineInventory(selectedReciter.value)
+    }
+
+    private fun loadInitialData() {
+        viewModelScope.launch {
+            _surahs.value = dataRepo.getSurahs()
+            _duas.value = dataRepo.getDuas()
+            _namesOfAllah.value = dataRepo.getNamesOfAllah()
+        }
+    }
+
+    // Quran actions
+    fun setQuranSearch(query: String) {
+        _quranSearchQuery.value = query
+    }
+
+    fun setRevelationFilter(filter: String) {
+        _selectedRevelationFilter.value = filter
+    }
+
+    fun setQuranHubTabIndex(index: Int) {
+        _quranHubTabIndex.value = index.coerceIn(0, 1)
+    }
+
+    fun openQuranRecitation() {
+        _quranHubTabIndex.value = 1
+        selectTab(Screen.Quran)
+    }
+
+    fun openSurah(surahNumber: Int, targetAyah: Int = 1, replaceCurrentReader: Boolean = false) {
+        val safeAyah = targetAyah.coerceAtLeast(1)
+        _isLoadingSurah.value = true
+        _currentSurahDetail.value = null
+        val targetScreen = Screen.SurahReader(surahNumber, safeAyah)
+        if (replaceCurrentReader && _screenStack.lastOrNull() is Screen.SurahReader) {
+            _screenStack[_screenStack.size - 1] = targetScreen
+        } else {
+            navigateTo(targetScreen)
+        }
+        viewModelScope.launch {
+            val detail = dataRepo.getSurahDetail(surahNumber)
+            _currentSurahDetail.value = detail
+            _isLoadingSurah.value = false
+            val shouldAutoSaveOnOpen = autoTrackReading.value && (!preferQuranMushafMode.value || safeAyah > 1)
+            if (detail != null && shouldAutoSaveOnOpen) {
+                val clampedAyah = safeAyah.coerceIn(1, detail.numberOfAyahs)
+                val mushafPage = detail.ayahs.find { it.numberInSurah == clampedAyah }?.page ?: 1
+                prefsRepo.saveLastReadSurah(
+                    LastReadSurah(
+                        surahNumber = detail.number,
+                        englishName = detail.englishName,
+                        arabicName = detail.name,
+                        numberOfAyahs = detail.numberOfAyahs,
+                        lastAyah = clampedAyah,
+                        lastPage = mushafPage,
+                        totalPages = 604
+                    )
+                )
+            }
+        }
+    }
+
+    fun jumpToSurah(surahNumber: Int, targetAyah: Int = 1) {
+        openSurah(surahNumber, targetAyah, replaceCurrentReader = true)
+    }
+
+    fun updateLastReadAyah(
+        surah: SurahDetail,
+        ayahNumber: Int,
+        pageNumber: Int = 0,
+        totalPages: Int = 604
+    ) {
+        val clampedAyah = ayahNumber.coerceIn(1, surah.numberOfAyahs)
+        val resolvedPage = if (pageNumber > 0) {
+            pageNumber
+        } else {
+            surah.ayahs.find { it.numberInSurah == clampedAyah }?.page ?: 1
+        }
+        prefsRepo.saveLastReadSurah(
+            LastReadSurah(
+                surahNumber = surah.number,
+                englishName = surah.englishName,
+                arabicName = surah.name,
+                numberOfAyahs = surah.numberOfAyahs,
+                lastAyah = clampedAyah,
+                lastPage = resolvedPage,
+                totalPages = totalPages.coerceAtLeast(1)
+            )
+        )
+    }
+
+    fun toggleAyahBookmark(ayah: BookmarkedAyah) {
+        prefsRepo.toggleBookmarkAyah(ayah)
+    }
+
+    private fun resolveGlobalAyahNumber(surahNumber: Int, ayahNumber: Int): Int {
+        val detail = _currentSurahDetail.value
+        if (detail != null && detail.number == surahNumber) {
+            return detail.ayahs.find { it.numberInSurah == ayahNumber }?.number ?: 0
+        }
+        return 0
+    }
+
+    fun toggleVerseRecitation(surahNumber: Int, ayahNumber: Int) {
+        val targetKey = QuranAudioPlayer.verseKey(surahNumber, ayahNumber)
+        if (playingAyahKey.value == targetKey) {
+            audioPlayer.toggleVerse(surahNumber, ayahNumber, selectedReciter.value, resolveGlobalAyahNumber(surahNumber, ayahNumber))
+            return
+        }
+        surahAudioPlayer.stop()
+        _isContinuousRecitation.value = false
+        val globalAyah = resolveGlobalAyahNumber(surahNumber, ayahNumber)
+        audioPlayer.toggleVerse(surahNumber, ayahNumber, selectedReciter.value, globalAyah)
+    }
+
+    fun toggleContinuousRecitation(surahNumber: Int, startAyahNumber: Int) {
+        if (_isContinuousRecitation.value && playingAyahKey.value != null) {
+            when {
+                isAudioBuffering.value -> stopRecitation()
+                audioPlayer.isPaused.value -> audioPlayer.resume()
+                else -> audioPlayer.pause()
+            }
+            return
+        }
+        surahAudioPlayer.stop()
+        _isContinuousRecitation.value = true
+        playVerseContinuous(surahNumber, startAyahNumber, selectedReciter.value)
+    }
+
+    private fun playVerseContinuous(surahNumber: Int, ayahNumber: Int, reciter: QuranReciter) {
+        val detail = _currentSurahDetail.value
+        val totalAyahs = detail?.takeIf { it.number == surahNumber }?.numberOfAyahs ?: 0
+        if (totalAyahs <= 0 || ayahNumber !in 1..totalAyahs) {
+            stopRecitation()
+            return
+        }
+        val globalAyah = resolveGlobalAyahNumber(surahNumber, ayahNumber)
+        audioPlayer.playVerse(
+            surahNumber = surahNumber,
+            ayahNumber = ayahNumber,
+            reciter = reciter,
+            globalAyahNumber = globalAyah,
+            onCompleted = { finishedSurah, finishedAyah ->
+                val nextAyah = finishedAyah + 1
+                val latestDetail = _currentSurahDetail.value
+                if (_isContinuousRecitation.value &&
+                    latestDetail != null &&
+                    latestDetail.number == finishedSurah &&
+                    nextAyah <= latestDetail.numberOfAyahs
+                ) {
+                    playVerseContinuous(finishedSurah, nextAyah, selectedReciter.value)
+                } else {
+                    stopRecitation()
+                }
+            }
+        )
+        val nextAyah = ayahNumber + 1
+        if (nextAyah <= totalAyahs) {
+            val nextGlobal = resolveGlobalAyahNumber(surahNumber, nextAyah)
+            audioPlayer.prefetchVerse(surahNumber, nextAyah, reciter, nextGlobal)
+        }
+    }
+
+    fun setSelectedReciter(reciter: QuranReciter) {
+        val currentAyahKey = playingAyahKey.value
+        val wasContinuous = _isContinuousRecitation.value
+        val currentSurahNum = playingSurahNumber.value
+        val wasSurahActive = currentSurahNum != null && (isSurahPlaying.value || isSurahPreparing.value)
+        prefsRepo.setSelectedReciter(reciter)
+        surahAudioPlayer.refreshOfflineInventory(reciter)
+        if (currentAyahKey != null) {
+            val parts = currentAyahKey.split(":")
+            val surah = parts.getOrNull(0)?.toIntOrNull()
+            val ayah = parts.getOrNull(1)?.toIntOrNull()
+            if (surah != null && ayah != null) {
+                if (wasContinuous) {
+                    playVerseContinuous(surah, ayah, reciter)
+                } else {
+                    val globalAyah = resolveGlobalAyahNumber(surah, ayah)
+                    audioPlayer.playVerse(surah, ayah, reciter, globalAyah)
+                }
+            }
+        } else if (wasSurahActive && currentSurahNum != null) {
+            surahAudioPlayer.playSurah(currentSurahNum, reciter)
+        }
+    }
+
+    fun stopRecitation() {
+        _isContinuousRecitation.value = false
+        audioPlayer.stop()
+    }
+
+    fun clearAudioPlaybackError() {
+        audioPlayer.clearError()
+    }
+
+    // Full-Surah Player actions
+    fun toggleSurahAudio(surahNumber: Int) {
+        stopRecitation()
+        surahAudioPlayer.toggleSurah(surahNumber, selectedReciter.value)
+    }
+
+    fun playSurahAudio(surahNumber: Int) {
+        stopRecitation()
+        surahAudioPlayer.playSurah(surahNumber, selectedReciter.value)
+    }
+
+    fun seekSurahAudio(positionMs: Long) {
+        surahAudioPlayer.seekTo(positionMs)
+    }
+
+    fun stopSurahAudio() {
+        surahAudioPlayer.stop()
+    }
+
+    fun downloadSurahOffline(surahNumber: Int) {
+        surahAudioPlayer.downloadSurahOffline(surahNumber, selectedReciter.value)
+    }
+
+    fun downloadAllSurahsOffline() {
+        val allNumbers = _surahs.value.map { it.number }.ifEmpty { (1..114).toList() }
+        surahAudioPlayer.downloadAllSurahs(allNumbers, selectedReciter.value)
+    }
+
+    fun cancelSurahBatchDownload() {
+        surahAudioPlayer.cancelBatchDownload()
+    }
+
+    fun deleteOfflineSurah(surahNumber: Int) {
+        surahAudioPlayer.deleteOfflineSurah(surahNumber, selectedReciter.value)
+    }
+
+    fun clearAllOfflineAudio() {
+        surahAudioPlayer.clearAllOfflineAudio(selectedReciter.value)
+    }
+
+    fun clearSurahAudioError() {
+        surahAudioPlayer.clearError()
+    }
+
+    // Dua actions
+    fun setDuaSearch(query: String) {
+        _duaSearchQuery.value = query
+    }
+
+    fun openDuaCategory(categoryId: String, title: String, targetDuaId: String? = null) {
+        navigateTo(Screen.DuaCategory(categoryId, title, targetDuaId))
+    }
+
+    fun toggleFavoriteDua(id: String) {
+        prefsRepo.toggleFavoriteDua(id)
+    }
+
+    fun toggleAdhkarCompleted(id: String) {
+        prefsRepo.toggleAdhkarCompleted(id)
+    }
+
+    fun setPreferDuaPager(preferPager: Boolean) {
+        prefsRepo.setPreferDuaPager(preferPager)
+    }
+
+    fun toggleDuaViewMode() {
+        prefsRepo.setPreferDuaPager(!preferDuaPager.value)
+    }
+
+    fun setPreferQuranMushafMode(enabled: Boolean) {
+        prefsRepo.setPreferQuranMushafMode(enabled)
+    }
+
+    fun toggleQuranMushafMode() {
+        prefsRepo.setPreferQuranMushafMode(!preferQuranMushafMode.value)
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        prefsRepo.setKeepScreenOn(enabled)
+    }
+
+    fun setAutoTrackReading(enabled: Boolean) {
+        prefsRepo.setAutoTrackReading(enabled)
+    }
+
+    fun setHijriDayOffset(offset: Int) {
+        prefsRepo.setHijriDayOffset(offset)
+    }
+
+    // Names actions
+    fun setNamesSearch(query: String) {
+        _namesSearchQuery.value = query
+    }
+
+    // Tasbih actions
+    private fun persistTasbih() {
+        prefsRepo.saveTasbihState(
+            presetId = _selectedTasbihPreset.value.id,
+            count = _tasbihCount.intValue,
+            target = _tasbihTarget.intValue,
+            laps = _tasbihLaps.intValue,
+            total = _tasbihTotal.intValue
+        )
+    }
+
+    fun selectTasbihPreset(preset: TasbihPreset) {
+        _selectedTasbihPreset.value = preset
+        _tasbihTarget.intValue = preset.defaultTarget
+        _tasbihCount.intValue = 0
+        _tasbihLaps.intValue = 0
+        persistTasbih()
+    }
+
+    fun incrementTasbih(): Boolean {
+        var reachedTarget = false
+        _tasbihTotal.intValue += 1
+        val next = _tasbihCount.intValue + 1
+        val target = _tasbihTarget.intValue
+        if (target > 0 && next >= target) {
+            _tasbihCount.intValue = 0
+            _tasbihLaps.intValue += 1
+            reachedTarget = true
+        } else {
+            _tasbihCount.intValue = next
+        }
+        persistTasbih()
+        return reachedTarget
+    }
+
+    fun resetTasbih() {
+        _tasbihCount.intValue = 0
+        _tasbihLaps.intValue = 0
+        persistTasbih()
+    }
+
+    fun setCustomTarget(target: Int) {
+        _tasbihTarget.intValue = target.coerceAtLeast(1)
+        _tasbihCount.intValue = 0
+        persistTasbih()
+    }
+
+    fun addCustomTasbihPreset(
+        transliteration: String,
+        arabicLabel: String,
+        meaning: String,
+        defaultTarget: Int
+    ): TasbihPreset? {
+        val cleanTitle = transliteration.trim()
+        if (cleanTitle.isEmpty()) return null
+        val preset = TasbihPreset(
+            id = "custom_${System.currentTimeMillis()}",
+            arabicLabel = arabicLabel.trim(),
+            transliteration = cleanTitle,
+            meaning = meaning.trim(),
+            defaultTarget = defaultTarget.coerceIn(1, 9999),
+            isCustom = true
+        )
+        prefsRepo.addCustomTasbihPreset(preset)
+        selectTasbihPreset(preset)
+        return preset
+    }
+
+    fun deleteCustomTasbihPreset(id: String) {
+        prefsRepo.deleteCustomTasbihPreset(id)
+        if (_selectedTasbihPreset.value.id == id) {
+            selectTasbihPreset(tasbihPresets.first())
+        }
+    }
+
+    // Preferences actions
+    fun setThemeMode(mode: AppThemeMode) {
+        prefsRepo.setThemeMode(mode)
+    }
+
+    fun cycleThemeMode() {
+        val next = when (themeMode.value) {
+            AppThemeMode.LIGHT -> AppThemeMode.SEPIA
+            AppThemeMode.SEPIA -> AppThemeMode.DARK
+            AppThemeMode.DARK -> AppThemeMode.LIGHT
+        }
+        setThemeMode(next)
+    }
+
+    fun setAppFontFamily(fontFamily: AppFontFamily) {
+        prefsRepo.setAppFontFamily(fontFamily)
+    }
+
+    fun setArabicScriptFont(font: ArabicScriptFont) {
+        prefsRepo.setArabicScriptFont(font)
+    }
+
+    fun setArabicLineSpacing(spacing: ArabicLineSpacing) {
+        prefsRepo.setArabicLineSpacing(spacing)
+    }
+
+    fun resetReadingPreferences() {
+        prefsRepo.resetReadingPreferences()
+    }
+
+    fun setArabicFontSize(size: Float) {
+        prefsRepo.setArabicFontSize(size)
+    }
+
+    fun setTranslationFontSize(size: Float) {
+        prefsRepo.setTranslationFontSize(size)
+    }
+
+    fun setShowTransliteration(show: Boolean) {
+        prefsRepo.setShowTransliteration(show)
+    }
+
+    fun setShowTranslation(show: Boolean) {
+        prefsRepo.setShowTranslation(show)
+    }
+
+    fun setHapticFeedback(enabled: Boolean) {
+        prefsRepo.setHapticFeedback(enabled)
+    }
+
+    fun completeOnboarding() {
+        prefsRepo.setOnboardingCompleted(true)
+    }
+
+    fun replayOnboarding() {
+        prefsRepo.setOnboardingCompleted(false)
+    }
+
+    override fun onCleared() {
+        audioPlayer.release()
+        surahAudioPlayer.release()
+        super.onCleared()
+    }
+}

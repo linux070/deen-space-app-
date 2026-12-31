@@ -1,0 +1,941 @@
+package com.example.ui.screens
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.audio.QuranReciter
+import com.example.data.repository.AppThemeMode
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
+import com.example.ui.components.AppTopBar
+import com.example.ui.components.ArabicText
+import com.example.ui.components.CleanSlider
+import com.example.ui.components.CompactDropdownOption
+import com.example.ui.components.CompactDropdownRow
+import com.example.ui.components.GroupedContainer
+import com.example.ui.components.HairlineDivider
+import com.example.ui.components.NativeListRow
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.TelegramToggleSwitch
+import com.example.ui.theme.AppFontFamily
+import com.example.ui.theme.ArabicLineSpacing
+import com.example.ui.theme.ArabicScriptFont
+import com.example.ui.theme.DarkAccent
+import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DarkSurfaceRaised
+import com.example.ui.theme.DarkTextPrimary
+import com.example.ui.theme.DeenTheme
+import com.example.ui.theme.LightAccent
+import com.example.ui.theme.LightSurface
+import com.example.ui.theme.LightSurfaceRaised
+import com.example.ui.theme.LightTextPrimary
+import com.example.ui.theme.SepiaAccent
+import com.example.ui.theme.SepiaSurface
+import com.example.ui.theme.SepiaSurfaceRaised
+import com.example.ui.theme.SepiaTextPrimary
+import com.example.ui.viewmodel.DeenViewModel
+import com.example.ui.viewmodel.Screen
+
+@Composable
+fun SettingsScreen(
+    viewModel: DeenViewModel,
+    modifier: Modifier = Modifier
+) {
+    val colors = DeenTheme.colors
+    val context = LocalContext.current
+    val themeMode by viewModel.themeMode.collectAsState()
+    val selectedFont by viewModel.appFontFamily.collectAsState()
+    val arabicScriptFont by viewModel.arabicScriptFont.collectAsState()
+    val arabicLineSpacing by viewModel.arabicLineSpacing.collectAsState()
+    val arabicSize by viewModel.arabicFontSize.collectAsState()
+    val translationSize by viewModel.translationFontSize.collectAsState()
+    val showTranslation by viewModel.showTranslation.collectAsState()
+    val showTransliteration by viewModel.showTransliteration.collectAsState()
+    val keepScreenOn by viewModel.keepScreenOn.collectAsState()
+    val autoTrackReading by viewModel.autoTrackReading.collectAsState()
+    val hijriDayOffset by viewModel.hijriDayOffset.collectAsState()
+    val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsState()
+    val favoriteDuaIds by viewModel.favoriteDuaIds.collectAsState()
+    val selectedReciter by viewModel.selectedReciter.collectAsState()
+    val downloadedSurahs by viewModel.downloadedSurahs.collectAsState()
+    val offlineAudioBytes by viewModel.offlineAudioBytes.collectAsState()
+    val savedCount = bookmarkedAyahs.size + favoriteDuaIds.size
+
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showClearAudioDialog by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+
+    val updateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        isCheckingUpdate = false
+        updateStatusText = if (result.resultCode == android.app.Activity.RESULT_OK) {
+            "Update started on Google Play"
+        } else {
+            "Tap to check again or open Play Store"
+        }
+    }
+
+    fun checkForPlayStoreUpdate() {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        updateStatusText = "Checking Google Play..."
+        try {
+            val appUpdateManager = AppUpdateManagerFactory.create(context)
+            appUpdateManager.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    isCheckingUpdate = false
+                    when (info.updateAvailability()) {
+                        UpdateAvailability.UPDATE_AVAILABLE -> {
+                            val updateType = when {
+                                info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) -> AppUpdateType.IMMEDIATE
+                                info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) -> AppUpdateType.FLEXIBLE
+                                else -> null
+                            }
+                            if (updateType != null) {
+                                updateStatusText = "Update available"
+                                val started = runCatching {
+                                    appUpdateManager.startUpdateFlowForResult(
+                                        info,
+                                        updateLauncher,
+                                        AppUpdateOptions.newBuilder(updateType).build()
+                                    )
+                                }.getOrDefault(false)
+                                if (!started) {
+                                    openPlayStoreListing(context)
+                                }
+                            } else {
+                                updateStatusText = "Update available on Google Play"
+                                openPlayStoreListing(context)
+                            }
+                        }
+                        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> {
+                            updateStatusText = "Update in progress"
+                            openPlayStoreListing(context)
+                        }
+                        else -> {
+                            updateStatusText = "Up to date (${BuildConfig.VERSION_NAME})"
+                            Toast.makeText(
+                                context,
+                                "Installed version ${BuildConfig.VERSION_NAME} is up to date",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    isCheckingUpdate = false
+                    updateStatusText = "Opening Google Play..."
+                    openPlayStoreListing(context)
+                }
+        } catch (_: Exception) {
+            isCheckingUpdate = false
+            updateStatusText = "Opening Google Play..."
+            openPlayStoreListing(context)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.groupedBackground)
+            .testTag("settings_screen_content")
+    ) {
+        AppTopBar(
+            title = "Settings",
+            largeTitle = true,
+            containerColor = colors.groupedBackground
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("settings_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
+        ) {
+            // Appearance: Theme segmented switch + compact Telegram-style Font dropdown
+            item {
+                Column {
+                    SectionHeader(text = "Appearance")
+                    GroupedContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                        ) {
+                            ThemePreviewSwatchRow(
+                                selectedMode = themeMode,
+                                onSelect = { mode -> viewModel.setThemeMode(mode) }
+                            )
+                        }
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        CompactDropdownRow(
+                            label = "Font",
+                            selectedText = selectedFont.displayName,
+                            selectedTextFontFamily = selectedFont.fontFamily,
+                            options = AppFontFamily.entries.map { font ->
+                                CompactDropdownOption(
+                                    value = font,
+                                    title = font.displayName,
+                                    subtitle = font.styleTag,
+                                    titleFontFamily = font.fontFamily,
+                                    testTag = "font_option_${font.name.lowercase()}"
+                                )
+                            },
+                            selectedValue = selectedFont,
+                            onSelect = { font -> viewModel.setAppFontFamily(font) },
+                            contentDescription = "Select font",
+                            menuWidth = 248.dp,
+                            triggerTestTag = "font_dropdown_trigger",
+                            menuTestTag = "font_dropdown_menu",
+                            selectedIconTagProvider = { font -> "font_selected_${font.name.lowercase()}" }
+                        )
+                    }
+                }
+            }
+
+            // Reading & Typography preview + sliders
+            item {
+                Column {
+                    SectionHeader(text = "Reading")
+                    GroupedContainer {
+                        // Quiet live reading preview
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 18.dp)
+                        ) {
+                            ArabicText(
+                                text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+                                fontSize = arabicSize.sp,
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            if (showTranslation) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "In the name of Allah, the Entirely Merciful, the Especially Merciful.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = translationSize.sp,
+                                        lineHeight = (translationSize * 1.48f).sp
+                                    ),
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        // 1. Arabic text size slider
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Arabic text size",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "${arabicSize.toInt()}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.textSecondary
+                                )
+                            }
+                            CleanSlider(
+                                value = arabicSize,
+                                onValueChange = { viewModel.setArabicFontSize(it) },
+                                valueRange = 20f..40f,
+                                modifier = Modifier.testTag("arabic_size_slider")
+                            )
+                        }
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        // 2. Translation text size slider
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Translation text size",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "${translationSize.toInt()}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.textSecondary
+                                )
+                            }
+                            CleanSlider(
+                                value = translationSize,
+                                onValueChange = { viewModel.setTranslationFontSize(it) },
+                                valueRange = 13f..22f,
+                                modifier = Modifier.testTag("translation_size_slider")
+                            )
+                        }
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        // 3. Script selector
+                        CompactDropdownRow(
+                            label = "Script",
+                            selectedText = arabicScriptFont.displayName,
+                            options = ArabicScriptFont.entries.map { script ->
+                                CompactDropdownOption(
+                                    value = script,
+                                    title = script.displayName,
+                                    subtitle = script.styleTag,
+                                    trailingPreview = script.sampleArabic,
+                                    trailingPreviewFont = script.fontFamily,
+                                    testTag = "arabic_font_option_${script.name.lowercase()}"
+                                )
+                            },
+                            selectedValue = arabicScriptFont,
+                            onSelect = { script -> viewModel.setArabicScriptFont(script) },
+                            contentDescription = "Select script",
+                            menuWidth = 256.dp,
+                            triggerTestTag = "arabic_font_dropdown_trigger",
+                            menuTestTag = "arabic_font_dropdown_menu"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        // 4. Line spacing selector
+                        CompactDropdownRow(
+                            label = "Line spacing",
+                            selectedText = arabicLineSpacing.label,
+                            options = ArabicLineSpacing.entries.map { spacing ->
+                                CompactDropdownOption(
+                                    value = spacing,
+                                    title = spacing.label,
+                                    subtitle = spacing.styleTag,
+                                    testTag = "settings_line_spacing_option_${spacing.name.lowercase()}"
+                                )
+                            },
+                            selectedValue = arabicLineSpacing,
+                            onSelect = { spacing -> viewModel.setArabicLineSpacing(spacing) },
+                            contentDescription = "Select line spacing",
+                            menuWidth = 220.dp,
+                            triggerTestTag = "settings_line_spacing_trigger",
+                            menuTestTag = "settings_line_spacing_menu"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        SettingToggleRow(
+                            title = "Show translation",
+                            checked = showTranslation,
+                            onCheckedChange = { viewModel.setShowTranslation(it) },
+                            testTag = "toggle_translation"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        SettingToggleRow(
+                            title = "Show transliteration",
+                            checked = showTransliteration,
+                            onCheckedChange = { viewModel.setShowTransliteration(it) },
+                            testTag = "toggle_transliteration"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        SettingToggleRow(
+                            title = "Auto-save reading position",
+                            subtitle = "Remember your latest verse as you read",
+                            checked = autoTrackReading,
+                            onCheckedChange = { viewModel.setAutoTrackReading(it) },
+                            testTag = "settings_auto_track_switch"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        SettingToggleRow(
+                            title = "Keep screen on",
+                            subtitle = "Stay awake in Quran, Duas & Tasbih",
+                            checked = keepScreenOn,
+                            onCheckedChange = { viewModel.setKeepScreenOn(it) },
+                            testTag = "settings_keep_screen_on_switch"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        NativeListRow(
+                            title = "Reset reading defaults",
+                            subtitle = "Restore font sizes, script & display toggles",
+                            leadingIcon = Icons.Outlined.RestartAlt,
+                            leadingTint = colors.textSecondary,
+                            showChevron = false,
+                            onClick = { showResetDialog = true },
+                            testTag = "settings_reset_reading_row"
+                        )
+                    }
+                }
+            }
+
+            // Audio & Offline reciter settings
+            item {
+                Column {
+                    SectionHeader(text = "Audio & Offline")
+                    GroupedContainer {
+                        CompactDropdownRow(
+                            label = "Reciter",
+                            selectedText = selectedReciter.displayName,
+                            options = QuranReciter.entries.map { reciter ->
+                                CompactDropdownOption(
+                                    value = reciter,
+                                    title = reciter.displayName,
+                                    subtitle = reciter.styleLabel,
+                                    testTag = "settings_reciter_option_${reciter.id}"
+                                )
+                            },
+                            selectedValue = selectedReciter,
+                            onSelect = { reciter -> viewModel.setSelectedReciter(reciter) },
+                            contentDescription = "Select reciter",
+                            menuWidth = 268.dp,
+                            triggerTestTag = "settings_reciter_trigger",
+                            menuTestTag = "settings_reciter_menu"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        NativeListRow(
+                            title = "Offline Qur'an audio",
+                            subtitle = "${downloadedSurahs.size} of 114 Surahs saved · ${formatOfflineSize(offlineAudioBytes)}",
+                            leadingIcon = Icons.Outlined.Headphones,
+                            leadingTint = colors.accent,
+                            onClick = { viewModel.openQuranRecitation() },
+                            testTag = "settings_player_row"
+                        )
+
+                        if (offlineAudioBytes > 0L) {
+                            HairlineDivider(startIndent = 62.dp)
+                            NativeListRow(
+                                title = "Clear offline audio",
+                                subtitle = "Free ${formatOfflineSize(offlineAudioBytes)} of downloaded audio",
+                                leadingIcon = Icons.Outlined.DeleteOutline,
+                                leadingTint = colors.accent,
+                                showChevron = false,
+                                onClick = { showClearAudioDialog = true },
+                                testTag = "settings_clear_audio_row"
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Library / Saved tucked cleanly below Audio & Offline
+            item {
+                Column {
+                    SectionHeader(text = "Library")
+                    GroupedContainer {
+                        NativeListRow(
+                            title = "Calendar",
+                            subtitle = "Full Hijri & Gregorian month view",
+                            leadingIcon = Icons.Outlined.CalendarMonth,
+                            leadingTint = colors.accent,
+                            onClick = { viewModel.navigateTo(Screen.IslamicCalendar) },
+                            testTag = "settings_calendar_row"
+                        )
+                        HairlineDivider(startIndent = 62.dp)
+                        HijriOffsetStepperRow(
+                            offset = hijriDayOffset,
+                            onOffsetChange = { viewModel.setHijriDayOffset(it) }
+                        )
+                        HairlineDivider(startIndent = 62.dp)
+                        NativeListRow(
+                            title = "Saved",
+                            subtitle = if (savedCount == 0) {
+                                "Bookmarks and saved duas"
+                            } else {
+                                "${bookmarkedAyahs.size} verses · ${favoriteDuaIds.size} duas"
+                            },
+                            leadingIcon = Icons.Outlined.BookmarkBorder,
+                            leadingTint = colors.accent,
+                            trailingText = if (savedCount > 0) "$savedCount" else null,
+                            onClick = { viewModel.navigateTo(Screen.Bookmarks) },
+                            testTag = "settings_saved_row"
+                        )
+                    }
+                }
+            }
+
+            // Minimal About section
+            item {
+                Column {
+                    SectionHeader(text = "About")
+                    GroupedContainer {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("settings_version_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Version",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.textSecondary,
+                                modifier = Modifier.testTag("settings_version_value")
+                            )
+                        }
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        NativeListRow(
+                            title = "Check for updates",
+                            subtitle = updateStatusText ?: "Check Google Play for a newer release",
+                            leadingIcon = Icons.Outlined.SystemUpdate,
+                            leadingTint = colors.accent,
+                            trailingContent = if (isCheckingUpdate) {
+                                {
+                                    CircularProgressIndicator(
+                                        color = colors.accent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = { checkForPlayStoreUpdate() },
+                            testTag = "settings_check_updates_row"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Reset reading defaults?") },
+            text = { Text("Script, line spacing, text sizes, and display options will return to their defaults.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.resetReadingPreferences()
+                        showResetDialog = false
+                    },
+                    modifier = Modifier.testTag("settings_reset_confirm")
+                ) {
+                    Text("Reset", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showClearAudioDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAudioDialog = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Clear offline audio?") },
+            text = { Text("All downloaded verse and Surah recitations (${formatOfflineSize(offlineAudioBytes)}) will be removed from this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearAllOfflineAudio()
+                        showClearAudioDialog = false
+                        Toast.makeText(context, "Offline audio cleared", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.testTag("settings_clear_audio_confirm")
+                ) {
+                    Text("Clear", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAudioDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ThemePreviewSwatchRow(
+    selectedMode: AppThemeMode,
+    onSelect: (AppThemeMode) -> Unit
+) {
+    val colors = DeenTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AppThemeMode.entries.forEachIndexed { idx, mode ->
+            val selected = mode == selectedMode
+            val (canvasBg, cardBg, lineColor, accentColor) = when (mode) {
+                AppThemeMode.LIGHT -> ThemeSwatchPalette(
+                    LightSurface, LightSurfaceRaised, LightTextPrimary.copy(alpha = 0.22f), LightAccent
+                )
+                AppThemeMode.SEPIA -> ThemeSwatchPalette(
+                    SepiaSurface, SepiaSurfaceRaised, SepiaTextPrimary.copy(alpha = 0.24f), SepiaAccent
+                )
+                AppThemeMode.DARK -> ThemeSwatchPalette(
+                    DarkSurface, DarkSurfaceRaised, DarkTextPrimary.copy(alpha = 0.26f), DarkAccent
+                )
+            }
+
+            val borderColor by animateColorAsState(
+                targetValue = if (selected) colors.accent else colors.hairline.copy(alpha = 0.65f),
+                animationSpec = tween(durationMillis = 160),
+                label = "swatch_border_${mode.name}"
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(mode) }
+                    .testTag("theme_option_$idx"),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = canvasBg,
+                    border = BorderStroke(if (selected) 2.dp else 0.75.dp, borderColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // Mini header dot row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 22.dp, height = 4.dp)
+                                        .clip(CircleShape)
+                                        .background(lineColor)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                )
+                            }
+
+                            // Mini grouped card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(cardBg)
+                                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.72f)
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor.copy(alpha = 0.85f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.95f)
+                                        .height(3.5.dp)
+                                        .clip(CircleShape)
+                                        .background(lineColor)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.55f)
+                                        .height(3.5.dp)
+                                        .clip(CircleShape)
+                                        .background(lineColor.copy(alpha = 0.65f))
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(7.dp))
+
+                Text(
+                    text = mode.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (selected) colors.accent else colors.textSecondary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+private data class ThemeSwatchPalette(
+    val canvas: Color,
+    val card: Color,
+    val line: Color,
+    val accent: Color
+)
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+    subtitle: String? = null
+) {
+    val colors = DeenTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textPrimary
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textTertiary
+                )
+            }
+        }
+        TelegramToggleSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            testTag = testTag
+        )
+    }
+}
+
+@Composable
+private fun HijriOffsetStepperRow(
+    offset: Int,
+    onOffsetChange: (Int) -> Unit
+) {
+    val colors = DeenTheme.colors
+    val label = when {
+        offset == 0 -> "Auto"
+        offset > 0 -> "+$offset d"
+        else -> "$offset d"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("settings_hijri_offset_row"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = "Hijri date correction",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textPrimary
+            )
+            Text(
+                text = "Adjust moonsighting (-2 to +2 days)",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { if (offset > -2) onOffsetChange(offset - 1) },
+                enabled = offset > -2,
+                modifier = Modifier.testTag("hijri_offset_minus")
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.tonalFill,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Remove,
+                            contentDescription = "Decrease Hijri day offset",
+                            tint = if (offset > -2) colors.textPrimary else colors.textTertiary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (offset == 0) colors.textSecondary else colors.accent,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .width(46.dp)
+                    .testTag("hijri_offset_value")
+            )
+
+            IconButton(
+                onClick = { if (offset < 2) onOffsetChange(offset + 1) },
+                enabled = offset < 2,
+                modifier = Modifier.testTag("hijri_offset_plus")
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.tonalFill,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Increase Hijri day offset",
+                            tint = if (offset < 2) colors.textPrimary else colors.textTertiary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun openPlayStoreListing(context: Context) {
+    val pkg = context.packageName
+    val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(marketIntent)
+    } catch (_: ActivityNotFoundException) {
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=$pkg")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(webIntent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Google Play Store is not available on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

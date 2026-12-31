@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Left raised cupped palm filled -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M11.15,19.8 L9.6,19.8 C8.05,19.8 6.65,19.0 5.8,17.65 L2.7,12.7 C2.1,11.75 2.25,10.5 3.05,9.75 C3.9,9.0 5.2,9.15 5.9,10.05 L6.95,11.4 L7.35,7.85 C7.5,6.75 8.4,5.95 9.45,5.95 C10.4,5.95 11.15,6.7 11.15,7.65 Z" />
+    <!-- Right raised cupped palm filled -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12.85,19.8 L14.4,19.8 C15.95,19.8 17.35,19.0 18.2,17.65 L21.3,12.7 C21.9,11.75 21.75,10.5 20.95,9.75 C20.1,9.0 18.8,9.15 18.1,10.05 L17.05,11.4 L16.65,7.85 C16.5,6.75 15.6,5.95 14.55,5.95 C13.6,5.95 12.85,6.7 12.85,7.65 Z" />
+    <!-- Subtle rising bar above palms -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M11.2,3.4 C11.2,2.95 11.55,2.6 12,2.6 C12.45,2.6 12.8,2.95 12.8,3.4 L12.8,4.6 C12.8,5.05 12.45,5.4 12,5.4 C11.55,5.4 11.2,5.05 11.2,4.6 Z" />
+</vector>

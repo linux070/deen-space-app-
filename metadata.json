@@ -1,0 +1,6 @@
+{
+  "name": "Deen Space",
+  "description": "Your pocket companion for Daily Adhkar, Duas, Tasbih, the Holy Qur'an, and the 99 Names of Allah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
