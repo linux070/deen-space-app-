@@ -64,7 +64,7 @@ class GitHubUpdateManager(
 ) {
     companion object {
         // Exact public GitHub repository slug hosting Deen Space releases.
-        const val DEFAULT_GITHUB_REPO = "linux070/deen-space-app"
+        const val DEFAULT_GITHUB_REPO = "linux070/deen-space-app-"
 
         private val TRUSTED_GITHUB_HOSTS = setOf(
             "github.com",

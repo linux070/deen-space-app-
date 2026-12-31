@@ -720,7 +720,7 @@ class ExampleRobolectricTest {
         // Trusted GitHub HTTPS URL validation
         assertTrue(
             com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
-                "https://github.com/linux070/deen-space-app/releases/download/v18.0/Deen-Space-v18.0.apk"
+                "https://github.com/linux070/deen-space-app-/releases/download/v18.0/Deen-Space-v18.0.apk"
             )
         )
         assertTrue(
@@ -730,7 +730,7 @@ class ExampleRobolectricTest {
         )
         assertFalse(
             com.example.data.update.GitHubUpdateManager.isTrustedGitHubHttpsUrl(
-                "http://github.com/linux070/deen-space-app/releases/latest"
+                "http://github.com/linux070/deen-space-app-/releases/latest"
             )
         )
         assertFalse(

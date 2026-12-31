@@ -16,4 +16,4 @@ If you find a security problem, leaked credential, or unexpected behavior in Dee
 
 ## Supported Versions
 
-Only the latest release on the [**Releases**](https://github.com/linux070/deen-space-app/releases/latest) page receives fixes and updates.
+Only the latest release on the [**Releases**](https://github.com/linux070/deen-space-app-/releases/latest) page receives fixes and updates.

@@ -651,6 +651,9 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
             if (userInitiated) _showUpdateSheet.value = true
             return
         }
+        if (userInitiated) {
+            _showUpdateSheet.value = true
+        }
         _appUpdateState.value = AppUpdateState.Checking(userInitiated = userInitiated)
         viewModelScope.launch {
             val result = updateManager.fetchLatestRelease()
@@ -661,9 +664,6 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (isNewer) {
                     _appUpdateState.value = AppUpdateState.UpdateAvailable(release)
-                    if (userInitiated) {
-                        _showUpdateSheet.value = true
-                    }
                 } else {
                     prefsRepo.setDismissedUpdateTag(null)
                     _appUpdateState.value = AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
