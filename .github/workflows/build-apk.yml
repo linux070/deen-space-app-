@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Deen Space APK
 
 on:
   push:
@@ -12,12 +12,20 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Debug APK
+    name: Build Deen Space APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION_NAME="$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_name=Deen-Space-v${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -44,7 +52,7 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore
+      - name: Prepare signing keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
             tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
@@ -60,7 +68,7 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK
+      - name: Build Deen Space APK
         run: |
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
@@ -69,25 +77,38 @@ jobs:
             gradle :app:assembleDebug --no-daemon --stacktrace
           fi
 
-      - name: Prepare downloadable APK file
-        run: cp app/build/outputs/apk/debug/app-debug.apk DeenSpace-debug.apk
+      - name: Package APK & compute SHA-256
+        id: pkg
+        run: |
+          APK_FILE="${{ steps.meta.outputs.apk_name }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_FILE"
+          SHA256="$(sha256sum "$APK_FILE" | awk '{print $1}')"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK as GitHub Actions artifact
+      - name: Upload Deen Space APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DeenSpace-debug-apk
-          path: DeenSpace-debug.apk
+          name: Deen-Space-v${{ steps.meta.outputs.version }}
+          path: ${{ steps.meta.outputs.apk_name }}
           retention-days: 30
 
-      - name: Publish latest APK to GitHub Releases
+      - name: Publish Deen Space Release
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-apk
-          name: Deen Space (Latest Debug APK)
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: Deen Space v${{ steps.meta.outputs.version }}
           body: |
-            Automatically built from commit `${{ github.sha }}`.
+            ## Deen Space v${{ steps.meta.outputs.version }}
 
-            Download `DeenSpace-debug.apk` below directly onto your Android phone and tap it to install.
-          files: DeenSpace-debug.apk
+            Your calm, distraction-free pocket companion for the Holy Qur'an, Audio Recitation, Daily Adhkar, Duas, Tasbih, 99 Names of Allah, and Hijri Calendar.
+
+            ### Download & Install
+            1. Download **`${{ steps.meta.outputs.apk_name }}`** from the **Assets** section below.
+            2. Open the file on your Android device (Android 7.0+) and allow installation if prompted.
+
+            ### Verification
+            - **File:** `${{ steps.meta.outputs.apk_name }}`
+            - **SHA-256:** `${{ steps.pkg.outputs.sha256 }}`
+          files: ${{ steps.meta.outputs.apk_name }}
           make_latest: "true"
