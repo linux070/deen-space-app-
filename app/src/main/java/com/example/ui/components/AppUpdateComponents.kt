@@ -7,17 +7,13 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -42,22 +38,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,176 +76,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.update.AppUpdateState
 import com.example.data.update.GitHubReleaseInfo
+import com.example.data.update.InAppApkInstaller
+import com.example.data.update.InstallSessionStatus
 import com.example.ui.theme.DeenTheme
-import java.io.File
+import kotlinx.coroutines.launch
 
-/**
- * Calm, refined tooltip banner rendered on Home when a newer GitHub Release exists.
- * Dismissing with "Later" hides this banner for the current tag while keeping the update
- * accessible inside Settings.
- */
-@Composable
-fun UpdateTooltipBanner(
-    updateState: AppUpdateState,
-    dismissedTag: String?,
-    onUpdateNow: () -> Unit,
-    onLater: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val activeRelease = when (updateState) {
-        is AppUpdateState.UpdateAvailable -> updateState.release
-        is AppUpdateState.Downloading -> updateState.release
-        is AppUpdateState.Downloaded -> updateState.release
-        else -> null
-    }
-    val visible = activeRelease != null && (
-        updateState is AppUpdateState.Downloading ||
-            updateState is AppUpdateState.Downloaded ||
-            dismissedTag != activeRelease.tagName
-        )
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(220)) + expandVertically(tween(260)),
-        exit = fadeOut(tween(180)) + shrinkVertically(tween(220)),
-        modifier = modifier
-    ) {
-        val release = activeRelease ?: return@AnimatedVisibility
-        val colors = DeenTheme.colors
-
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = colors.card,
-            border = BorderStroke(0.9.dp, colors.accent.copy(alpha = 0.36f)),
-            shadowElevation = if (colors.isDark) 0.dp else 4.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_update_banner")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                colors.accentSoft.copy(alpha = if (colors.isDark) 0.42f else 0.55f),
-                                colors.card
-                            )
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = when (updateState) {
-                                is AppUpdateState.Downloaded -> Icons.Rounded.CheckCircle
-                                else -> Icons.Rounded.SystemUpdateAlt
-                            },
-                            contentDescription = "App update available",
-                            tint = colors.accent,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when (updateState) {
-                                is AppUpdateState.Downloading -> "Downloading Update"
-                                is AppUpdateState.Downloaded -> "Update Ready"
-                                else -> "Update Available"
-                            },
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val subtitle = when (updateState) {
-                            is AppUpdateState.Downloading -> {
-                                val pct = (updateState.progress * 100f).toInt().coerceIn(0, 100)
-                                "Updating… $pct%"
-                            }
-                            is AppUpdateState.Downloaded -> "Ready to finish updating"
-                            else -> "A newer version is ready to install"
-                        }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (updateState is AppUpdateState.Downloading) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    SmoothUpdateSlider(progress = updateState.progress)
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = onUpdateNow,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("update_banner_now_button")
-                    ) {
-                        Text(
-                            text = when (updateState) {
-                                is AppUpdateState.Downloading -> "View"
-                                else -> "Install Now"
-                            },
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1
-                        )
-                    }
-
-                    if (updateState !is AppUpdateState.Downloading) {
-                        TextButton(
-                            onClick = { onLater(release.tagName) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("update_banner_later_button")
-                        ) {
-                            Text(
-                                text = "Later",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * Refined, iOS-inspired centered update alert modal with hairline-divided actions,
@@ -270,20 +99,29 @@ fun UpdateProgressSheet(
     val context = LocalContext.current
     val colors = DeenTheme.colors
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+    val installStatus by InAppApkInstaller.status.collectAsState()
 
     var awaitingInstallPermission by remember { mutableStateOf(false) }
     var autoLaunchedFilePath by remember { mutableStateOf<String?>(null) }
 
-    // Automatically launch Android's native update prompt as soon as the download completes
-    // (or request the one-time "Install unknown apps" toggle if not yet allowed).
+    val triggerInstall: (java.io.File) -> Unit = { file ->
+        coroutineScope.launch {
+            InAppApkInstaller.installApk(context, file)
+        }
+    }
+
+    // Automatically validate and launch Android's native in-app update prompt once downloaded
+    // (or prompt once for the "Install unknown apps" toggle if not yet granted).
     LaunchedEffect(updateState) {
         if (updateState is AppUpdateState.Downloaded) {
             val filePath = updateState.apkFile.absolutePath
             if (autoLaunchedFilePath != filePath) {
                 autoLaunchedFilePath = filePath
+                InAppApkInstaller.resetStatus()
                 if (canInstallPackages(context)) {
                     awaitingInstallPermission = false
-                    launchInAppApkInstaller(context, updateState.apkFile)
+                    triggerInstall(updateState.apkFile)
                 } else {
                     awaitingInstallPermission = true
                 }
@@ -291,6 +129,7 @@ fun UpdateProgressSheet(
         } else if (updateState !is AppUpdateState.Downloading) {
             awaitingInstallPermission = false
             autoLaunchedFilePath = null
+            InAppApkInstaller.resetStatus()
         }
     }
 
@@ -303,7 +142,7 @@ fun UpdateProgressSheet(
                 canInstallPackages(context)
             ) {
                 awaitingInstallPermission = false
-                launchInAppApkInstaller(context, updateState.apkFile)
+                triggerInstall(updateState.apkFile)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -432,7 +271,7 @@ fun UpdateProgressSheet(
                                         }
                                     }
 
-                                    is AppUpdateState.UpToDate, is AppUpdateState.Downloaded -> {
+                                    is AppUpdateState.UpToDate -> {
                                         Box(
                                             modifier = Modifier
                                                 .size(52.dp)
@@ -444,6 +283,30 @@ fun UpdateProgressSheet(
                                                 imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
                                                 tint = colors.accent,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
+                                    }
+
+                                    is AppUpdateState.Downloaded -> {
+                                        val isInstallError = installStatus is InstallSessionStatus.Failed &&
+                                            !(installStatus as InstallSessionStatus.Failed).cancelledByUser
+                                        val tint = if (isInstallError) colors.destructive else colors.accent
+                                        Box(
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(CircleShape)
+                                                .background(tint.copy(alpha = if (colors.isDark) 0.18f else 0.13f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isInstallError) {
+                                                    Icons.Rounded.ErrorOutline
+                                                } else {
+                                                    Icons.Rounded.CheckCircle
+                                                },
+                                                contentDescription = null,
+                                                tint = tint,
                                                 modifier = Modifier.size(28.dp)
                                             )
                                         }
@@ -490,10 +353,12 @@ fun UpdateProgressSheet(
                                     text = when (modalState) {
                                         is AppUpdateState.Checking -> "Checking for Update"
                                         is AppUpdateState.UpToDate -> "Up to Date"
-                                        is AppUpdateState.Downloaded -> if (awaitingInstallPermission) {
-                                            "Allow Installs"
-                                        } else {
-                                            "Ready to Install"
+                                        is AppUpdateState.Downloaded -> when {
+                                            awaitingInstallPermission -> "Allow Installs"
+                                            installStatus is InstallSessionStatus.Failed &&
+                                                !(installStatus as InstallSessionStatus.Failed).cancelledByUser -> "Cannot Install"
+                                            installStatus is InstallSessionStatus.Preparing -> "Preparing Update"
+                                            else -> "Ready to Install"
                                         }
                                         is AppUpdateState.Downloading -> "Updating"
                                         is AppUpdateState.Error -> "Update Unavailable"
@@ -566,11 +431,17 @@ fun UpdateProgressSheet(
                                     }
 
                                     is AppUpdateState.Downloaded -> {
+                                        val failedInstall = installStatus as? InstallSessionStatus.Failed
                                         Text(
-                                            text = if (awaitingInstallPermission) {
-                                                "Allow installs from this app once to finish updating."
-                                            } else {
-                                                "Tap Install Now to apply the update."
+                                            text = when {
+                                                awaitingInstallPermission ->
+                                                    "Allow installs from this app once to finish updating."
+                                                failedInstall != null && !failedInstall.cancelledByUser ->
+                                                    failedInstall.message
+                                                installStatus is InstallSessionStatus.Preparing ->
+                                                    "Verifying and preparing the update\u2026"
+                                                else ->
+                                                    "Tap Install Now to apply the update."
                                             },
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontSize = 14.sp,
@@ -691,7 +562,7 @@ fun UpdateProgressSheet(
                                             onClick = {
                                                 if (canInstallPackages(context)) {
                                                     awaitingInstallPermission = false
-                                                    launchInAppApkInstaller(context, modalState.apkFile)
+                                                    triggerInstall(modalState.apkFile)
                                                 } else {
                                                     awaitingInstallPermission = true
                                                     openUnknownAppSourcesSettings(context)
@@ -852,26 +723,5 @@ private fun openUnknownAppSourcesSettings(context: Context) {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "Open Settings to allow app installs", Toast.LENGTH_LONG).show()
-    }
-}
-
-private fun launchInAppApkInstaller(context: Context, apkFile: File) {
-    if (!apkFile.exists()) {
-        Toast.makeText(context, "Update file not found. Try again.", Toast.LENGTH_SHORT).show()
-        return
-    }
-    try {
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
-    } catch (_: Exception) {
-        Toast.makeText(context, "Could not open installer", Toast.LENGTH_SHORT).show()
     }
 }

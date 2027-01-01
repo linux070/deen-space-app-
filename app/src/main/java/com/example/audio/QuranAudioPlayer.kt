@@ -15,8 +15,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -156,9 +159,14 @@ class QuranAudioPlayer(context: Context) {
     private val legacyCacheDir = File(context.applicationContext.cacheDir, "quran_audio")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val httpClient = OkHttpClient.Builder()
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        })
+        .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
         .followRedirects(true)
         .followSslRedirects(true)
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
@@ -333,8 +341,8 @@ class QuranAudioPlayer(context: Context) {
                 if (contentType.contains("text/html")) return false
 
                 body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(8192)
+                    BufferedOutputStream(FileOutputStream(tempFile), 32768).use { output ->
+                        val buffer = ByteArray(32768)
                         while (true) {
                             val read = input.read(buffer)
                             if (read == -1) break

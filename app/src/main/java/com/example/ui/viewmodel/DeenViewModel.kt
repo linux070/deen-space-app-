@@ -1,6 +1,9 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -9,7 +12,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.QuranAudioPlayer
 import com.example.audio.QuranReciter
+import com.example.audio.ReciterStorageInfo
 import com.example.audio.SurahAudioPlayer
+import com.example.audio.SurahPlaybackBridge
 import com.example.data.model.AllahName
 import com.example.data.model.BookmarkedAyah
 import com.example.data.model.DailyVerse
@@ -25,6 +30,8 @@ import com.example.data.repository.UserPreferencesRepository
 import com.example.data.update.AppUpdateState
 import com.example.data.update.GitHubReleaseInfo
 import com.example.data.update.GitHubUpdateManager
+import com.example.notifications.ReminderKind
+import com.example.notifications.ReminderScheduler
 import com.example.ui.theme.AppFontFamily
 import com.example.ui.theme.ArabicLineSpacing
 import com.example.ui.theme.ArabicScriptFont
@@ -77,6 +84,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     val surahDownloadProgress: StateFlow<Map<Int, Float>> = surahAudioPlayer.downloadingProgress
     val isBatchDownloadingSurahs: StateFlow<Boolean> = surahAudioPlayer.isBatchDownloading
     val offlineAudioBytes: StateFlow<Long> = surahAudioPlayer.offlineStorageBytes
+    val reciterStorageBreakdown: StateFlow<List<ReciterStorageInfo>> = surahAudioPlayer.reciterStorageBreakdown
     val surahAudioError: StateFlow<String?> = surahAudioPlayer.surahError
 
     // Backstack navigation
@@ -197,6 +205,20 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     val selectedReciter: StateFlow<QuranReciter> = prefsRepo.selectedReciter
     val hasCompletedOnboarding: StateFlow<Boolean> = prefsRepo.hasCompletedOnboarding
     val dismissedUpdateTag: StateFlow<String?> = prefsRepo.dismissedUpdateTag
+    val autoCheckUpdates: StateFlow<Boolean> = prefsRepo.autoCheckUpdates
+    val wifiOnlyUpdates: StateFlow<Boolean> = prefsRepo.wifiOnlyUpdates
+    val namesGridView: StateFlow<Boolean> = prefsRepo.namesGridView
+    val latestReleaseNotes: StateFlow<String?> = prefsRepo.latestReleaseNotes
+    val dismissedHomeReminderKey: StateFlow<String?> = prefsRepo.dismissedHomeReminderKey
+    val morningReminderEnabled: StateFlow<Boolean> = prefsRepo.morningReminderEnabled
+    val morningReminderHour: StateFlow<Int> = prefsRepo.morningReminderHour
+    val morningReminderMinute: StateFlow<Int> = prefsRepo.morningReminderMinute
+    val eveningReminderEnabled: StateFlow<Boolean> = prefsRepo.eveningReminderEnabled
+    val eveningReminderHour: StateFlow<Int> = prefsRepo.eveningReminderHour
+    val eveningReminderMinute: StateFlow<Int> = prefsRepo.eveningReminderMinute
+    val kahfReminderEnabled: StateFlow<Boolean> = prefsRepo.kahfReminderEnabled
+    val kahfReminderHour: StateFlow<Int> = prefsRepo.kahfReminderHour
+    val kahfReminderMinute: StateFlow<Int> = prefsRepo.kahfReminderMinute
 
     // In-app GitHub Releases updater state
     private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
@@ -212,6 +234,24 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         loadInitialData()
+        surahAudioPlayer.surahTitleResolver = { number ->
+            _surahs.value.firstOrNull { it.number == number }?.englishName ?: "Surah $number"
+        }
+        SurahPlaybackBridge.onTogglePlayPause = {
+            val active = playingSurahNumber.value
+            if (active != null) toggleSurahAudio(active)
+        }
+        SurahPlaybackBridge.onPrevious = {
+            val active = playingSurahNumber.value ?: 1
+            playSurahAudio((active - 1).coerceAtLeast(1))
+        }
+        SurahPlaybackBridge.onNext = {
+            val active = playingSurahNumber.value ?: 1
+            playSurahAudio((active + 1).coerceAtMost(114))
+        }
+        SurahPlaybackBridge.onStop = {
+            stopSurahAudio()
+        }
         surahAudioPlayer.refreshOfflineInventory(selectedReciter.value)
     }
 
@@ -436,12 +476,20 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         surahAudioPlayer.downloadAllSurahs(allNumbers, selectedReciter.value)
     }
 
+    fun cancelSurahDownload(surahNumber: Int) {
+        surahAudioPlayer.cancelSurahDownload(surahNumber, selectedReciter.value)
+    }
+
     fun cancelSurahBatchDownload() {
         surahAudioPlayer.cancelBatchDownload()
     }
 
     fun deleteOfflineSurah(surahNumber: Int) {
         surahAudioPlayer.deleteOfflineSurah(surahNumber, selectedReciter.value)
+    }
+
+    fun clearReciterOfflineAudio(reciter: QuranReciter) {
+        surahAudioPlayer.clearReciterOfflineAudio(reciter, selectedReciter.value)
     }
 
     fun clearAllOfflineAudio() {
@@ -645,6 +693,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun autoCheckForUpdatesIfNeeded() {
+        if (!prefsRepo.autoCheckUpdates.value) return
         val now = System.currentTimeMillis()
         val cooldownMs = if (lastAutoCheckSucceeded) 15 * 60 * 1000L else 15 * 1000L
         if (lastAutoCheckMs > 0L && (now - lastAutoCheckMs) < cooldownMs) return
@@ -674,9 +723,11 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { release ->
                 lastAutoCheckSucceeded = true
                 lastAutoCheckMs = System.currentTimeMillis()
-                val isNewer = GitHubUpdateManager.isNewerVersion(
-                    remoteTagOrVersion = release.tagName,
-                    currentVersion = BuildConfig.VERSION_NAME
+                prefsRepo.setLatestReleaseNotes(release.releaseNotes)
+                val isNewer = GitHubUpdateManager.isReleaseNewer(
+                    release = release,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE.toLong()
                 )
                 if (isNewer) {
                     _appUpdateState.value = AppUpdateState.UpdateAvailable(release)
@@ -727,6 +778,15 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startUpdateDownload(release: GitHubReleaseInfo) {
         if (_appUpdateState.value is AppUpdateState.Downloading) return
+        if (prefsRepo.wifiOnlyUpdates.value && !isOnUnmeteredWifi()) {
+            _showUpdateSheet.value = true
+            _appUpdateState.value = AppUpdateState.Error(
+                message = "Wi-Fi only downloads is on. Connect to Wi-Fi or turn it off in Settings.",
+                release = release,
+                userInitiated = true
+            )
+            return
+        }
         _showUpdateSheet.value = true
         _appUpdateState.value = AppUpdateState.Downloading(
             release = release,
@@ -769,7 +829,78 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefsRepo.setAutoCheckUpdates(enabled)
+    }
+
+    fun setWifiOnlyUpdates(enabled: Boolean) {
+        prefsRepo.setWifiOnlyUpdates(enabled)
+    }
+
+    fun setNamesGridView(isGrid: Boolean) {
+        prefsRepo.setNamesGridView(isGrid)
+    }
+
+    fun dismissHomeReminderToday(key: String) {
+        prefsRepo.setDismissedHomeReminderKey(key)
+    }
+
+    fun setMorningReminder(enabled: Boolean, hour: Int = morningReminderHour.value, minute: Int = morningReminderMinute.value) {
+        prefsRepo.setMorningReminder(enabled, hour, minute)
+        ReminderScheduler.syncReminder(getApplication(), ReminderKind.MORNING, enabled, hour, minute)
+    }
+
+    fun setEveningReminder(enabled: Boolean, hour: Int = eveningReminderHour.value, minute: Int = eveningReminderMinute.value) {
+        prefsRepo.setEveningReminder(enabled, hour, minute)
+        ReminderScheduler.syncReminder(getApplication(), ReminderKind.EVENING, enabled, hour, minute)
+    }
+
+    fun setKahfReminder(enabled: Boolean, hour: Int = kahfReminderHour.value, minute: Int = kahfReminderMinute.value) {
+        prefsRepo.setKahfReminder(enabled, hour, minute)
+        ReminderScheduler.syncReminder(getApplication(), ReminderKind.FRIDAY_KAHF, enabled, hour, minute)
+    }
+
+    fun handleReminderDeepLink(target: String?) {
+        when (target) {
+            "surah_kahf" -> openSurah(18, 1)
+            "morning_adhkar" -> openDuaCategory("morning", "Morning")
+            "evening_adhkar" -> openDuaCategory("evening", "Evening")
+        }
+    }
+
+    fun exportBackupJson(): String = prefsRepo.exportBackupJson()
+
+    fun importBackupJson(rawJson: String): Result<String> {
+        val result = prefsRepo.importBackupJson(rawJson)
+        if (result.isSuccess) {
+            _tasbihCount.intValue = prefsRepo.getTasbihCount()
+            _tasbihTarget.intValue = prefsRepo.getTasbihTarget().coerceAtLeast(1)
+            _tasbihLaps.intValue = prefsRepo.getTasbihLaps()
+            _tasbihTotal.intValue = prefsRepo.getTasbihTotal()
+            val restoredPresetId = prefsRepo.getTasbihPresetId()
+            _selectedTasbihPreset.value = (dataRepo.tasbihPresets + prefsRepo.customTasbihPresets.value)
+                .find { it.id == restoredPresetId }
+                ?: tasbihPresets.first()
+            ReminderScheduler.rescheduleAllFromPrefs(getApplication())
+        }
+        return result
+    }
+
+    private fun isOnUnmeteredWifi(): Boolean {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
     override fun onCleared() {
+        SurahPlaybackBridge.onTogglePlayPause = null
+        SurahPlaybackBridge.onPrevious = null
+        SurahPlaybackBridge.onNext = null
+        SurahPlaybackBridge.onStop = null
         updateDownloadJob?.cancel()
         updateManager.cancelDownload()
         audioPlayer.release()

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.deenspace.qmxztr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 21
-    versionName = "1.17.3"
+    versionCode = 23
+    versionName = "0.11"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -105,7 +105,7 @@ dependencies {
   // implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
-  // implementation(libs.coil.compose)
+  implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

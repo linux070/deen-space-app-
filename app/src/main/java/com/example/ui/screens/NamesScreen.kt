@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,14 +24,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.AppSearchBar
@@ -73,6 +84,7 @@ fun NamesScreen(
     val scope = rememberCoroutineScope()
     val names = viewModel.namesOfAllah.value
     val searchQuery = viewModel.namesSearchQuery.value
+    val isGridView by viewModel.namesGridView.collectAsState()
     var selectedNameIndex by remember { mutableStateOf<Int?>(null) }
 
     BackHandler {
@@ -103,7 +115,24 @@ fun NamesScreen(
         AppTopBar(
             title = "99 Names",
             showBack = true,
-            onBack = { viewModel.navigateBack() }
+            onBack = { viewModel.navigateBack() },
+            trailing = {
+                IconButton(
+                    onClick = { viewModel.setNamesGridView(!isGridView) },
+                    modifier = Modifier.testTag("names_view_mode_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (isGridView) {
+                            Icons.AutoMirrored.Outlined.FormatListBulleted
+                        } else {
+                            Icons.Outlined.GridView
+                        },
+                        contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
         )
 
         Box(
@@ -128,65 +157,159 @@ fun NamesScreen(
                 message = "Try searching by meaning or transliteration."
             )
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 28.dp)
-            ) {
-                itemsIndexed(filteredNames, key = { _, it -> it.id }) { index, item ->
-                    Row(
+            Crossfade(
+                targetState = isGridView,
+                animationSpec = tween(durationMillis = 180),
+                label = "names_view_mode"
+            ) { gridMode ->
+                if (gridMode) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedNameIndex = index }
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                            .testTag("name_card_${item.id}"),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxSize()
+                            .testTag("names_grid_view"),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.tonalFill),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${item.id}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = colors.textSecondary
-                            )
+                        gridItemsIndexed(filteredNames, key = { _, it -> it.id }) { index, item ->
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = colors.card,
+                                border = BorderStroke(0.6.dp, colors.hairline.copy(alpha = if (colors.isDark) 0.7f else 0.85f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(152.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { selectedNameIndex = index }
+                                    .testTag("name_card_${item.id}")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp)
+                                ) {
+                                    // Top-left gold numbered badge
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.accentSoft,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    ) {
+                                        Text(
+                                            text = "${item.id}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = colors.accent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.Center)
+                                            .padding(top = 14.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = item.arabicName,
+                                            fontFamily = DeenTheme.arabicFont,
+                                            fontSize = 27.sp,
+                                            lineHeight = 36.sp,
+                                            color = colors.accent,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = item.transliteration,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = colors.textPrimary,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.meaning,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.transliteration,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = item.meaning,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Text(
-                            text = item.arabicName,
-                            fontFamily = DeenTheme.arabicFont,
-                            fontSize = 24.sp,
-                            color = colors.textPrimary
-                        )
                     }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("names_list_view"),
+                        contentPadding = PaddingValues(bottom = 28.dp)
+                    ) {
+                        itemsIndexed(filteredNames, key = { _, it -> it.id }) { index, item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedNameIndex = index }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag("name_card_${item.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.tonalFill),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${item.id}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = colors.textSecondary
+                                    )
+                                }
 
-                    if (index < filteredNames.lastIndex) {
-                        HairlineDivider(startIndent = 64.dp, endIndent = 16.dp)
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.transliteration,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = item.meaning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Text(
+                                    text = item.arabicName,
+                                    fontFamily = DeenTheme.arabicFont,
+                                    fontSize = 24.sp,
+                                    color = colors.textPrimary
+                                )
+                            }
+
+                            if (index < filteredNames.lastIndex) {
+                                HairlineDivider(startIndent = 64.dp, endIndent = 16.dp)
+                            }
+                        }
                     }
                 }
             }

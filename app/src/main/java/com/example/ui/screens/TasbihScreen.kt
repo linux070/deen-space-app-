@@ -70,11 +70,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +86,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.TasbihPreset
 import com.example.ui.components.AppTopBar
 import com.example.ui.components.HairlineDivider
@@ -91,6 +97,9 @@ import com.example.ui.theme.DeenTheme
 import com.example.ui.viewmodel.DeenViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val QuickTargets = listOf(33, 99, 100, 1000)
 
@@ -472,30 +481,82 @@ fun TasbihScreen(
 
                 Spacer(modifier = Modifier.height(26.dp))
 
-                // Minimalist circular progress ring counter
+                // Layered geometric mandala counter with outer sweeping arc & illuminating bead dots
+                val mandalaPreviewPainter = if (LocalInspectionMode.current) {
+                    painterResource(R.drawable.img_tasbih_mandala_clean_1798797277990)
+                } else {
+                    null
+                }
+                val beadCount = target.coerceIn(1, 33)
+                val litBeads = if (target <= 33) {
+                    count.coerceIn(0, beadCount)
+                } else {
+                    ((progress * beadCount) + 0.001f).toInt().coerceIn(0, beadCount)
+                }
+                val outerRingBezel = if (colors.isDark) Color(0xFF34383B) else colors.hairline.copy(alpha = 0.9f)
+                val trackColor = if (colors.isDark) Color(0xFF1E2D28) else colors.tonalFill
+                val unlitDotColor = if (colors.isDark) Color(0xFF181E1C) else colors.textTertiary.copy(alpha = 0.28f)
+                val goldDotColor = Color(0xFFF0C975)
+                val discScrimColor = if (colors.isDark) {
+                    Color(0xFF1E2322).copy(alpha = 0.56f)
+                } else if (colors.isSepia) {
+                    Color(0xFFE7DAC0).copy(alpha = 0.62f)
+                } else {
+                    Color(0xFFF0F2F5).copy(alpha = 0.72f)
+                }
+
                 Box(
                     modifier = Modifier
-                        .size(220.dp)
+                        .size(252.dp)
                         .scale(scale),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeWidth = 5.5.dp.toPx()
-                        val inset = strokeWidth / 2f
-                        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                    // Carved geometric mandala artwork clipped neatly inside the dial disc
+                    AsyncImage(
+                        model = R.drawable.img_tasbih_mandala_clean_1798797277990,
+                        contentDescription = null,
+                        placeholder = mandalaPreviewPainter,
+                        error = mandalaPreviewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(204.dp)
+                            .clip(CircleShape)
+                    )
 
+                    // Soft matte scrim + subtle center halo so existing typography stays crisp across all themes
+                    Box(
+                        modifier = Modifier
+                            .size(204.dp)
+                            .clip(CircleShape)
+                            .background(discScrimColor)
+                    )
+
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val minDim = size.minDimension
+
+                        // Outer matte bezel frame
+                        val bezelStroke = 10.dp.toPx()
+                        val bezelRadius = (minDim - bezelStroke) / 2f
                         drawCircle(
-                            color = colors.card,
-                            radius = (size.minDimension - strokeWidth) / 2f
+                            color = outerRingBezel,
+                            radius = bezelRadius,
+                            center = center,
+                            style = Stroke(width = bezelStroke)
                         )
+
+                        // Progress arc track & sweeping accent arc
+                        val arcStroke = 9.dp.toPx()
+                        val arcInset = bezelStroke + arcStroke / 2f + 1.dp.toPx()
+                        val arcSize = Size(minDim - arcInset * 2f, minDim - arcInset * 2f)
                         drawArc(
-                            color = colors.tonalFill,
+                            color = trackColor,
                             startAngle = -90f,
                             sweepAngle = 360f,
                             useCenter = false,
-                            topLeft = Offset(inset, inset),
+                            topLeft = Offset(arcInset, arcInset),
                             size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            style = Stroke(width = arcStroke, cap = StrokeCap.Round)
                         )
                         if (animatedProgress > 0f) {
                             drawArc(
@@ -503,13 +564,39 @@ fun TasbihScreen(
                                 startAngle = -90f,
                                 sweepAngle = animatedProgress * 360f,
                                 useCenter = false,
-                                topLeft = Offset(inset, inset),
+                                topLeft = Offset(arcInset, arcInset),
                                 size = arcSize,
-                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                                style = Stroke(width = arcStroke, cap = StrokeCap.Round)
+                            )
+                        }
+
+                        // Ring of layered bead dots illuminating one by one around the dial
+                        val beadRingRadius = minDim / 2f - bezelStroke - arcStroke - 11.dp.toPx()
+                        val unlitRadius = 2.6.dp.toPx()
+                        val litRadius = 3.5.dp.toPx()
+                        for (i in 0 until beadCount) {
+                            val angleRad = ((-90.0 + (360.0 / beadCount) * i) * PI / 180.0)
+                            val dotCenter = Offset(
+                                x = center.x + (beadRingRadius * cos(angleRad)).toFloat(),
+                                y = center.y + (beadRingRadius * sin(angleRad)).toFloat()
+                            )
+                            val isLit = i < litBeads
+                            if (isLit) {
+                                drawCircle(
+                                    color = goldDotColor.copy(alpha = 0.28f),
+                                    radius = litRadius * 1.7f,
+                                    center = dotCenter
+                                )
+                            }
+                            drawCircle(
+                                color = if (isLit) goldDotColor else unlitDotColor,
+                                radius = if (isLit) litRadius else unlitRadius,
+                                center = dotCenter
                             )
                         }
                     }
 
+                    // Existing counting typography preserved unchanged per user request
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "$count",

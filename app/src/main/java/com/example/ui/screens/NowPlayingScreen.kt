@@ -33,11 +33,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -118,6 +121,7 @@ fun NowPlayingScreen(
     val activeDownloadProgress = downloadProgress[activeSurahNumber]
 
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showRemoveOfflineDialog by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
@@ -269,28 +273,42 @@ fun NowPlayingScreen(
 
                 IconButton(
                     onClick = {
-                        if (isOffline) {
-                            viewModel.deleteOfflineSurah(activeSurahNumber)
-                            Toast.makeText(
-                                context,
-                                "Removed ${activeSurah?.englishName ?: "Surah $activeSurahNumber"} from offline storage",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            viewModel.downloadSurahOffline(activeSurahNumber)
+                        when {
+                            activeDownloadProgress != null -> {
+                                viewModel.cancelSurahDownload(activeSurahNumber)
+                                Toast.makeText(
+                                    context,
+                                    "Cancelled download",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            isOffline -> {
+                                showRemoveOfflineDialog = true
+                            }
+                            else -> {
+                                viewModel.downloadSurahOffline(activeSurahNumber)
+                            }
                         }
                     },
                     modifier = Modifier.testTag("full_player_download_button")
                 ) {
                     when {
                         activeDownloadProgress != null -> {
-                            CircularProgressIndicator(
-                                progress = { activeDownloadProgress.coerceIn(0.05f, 1f) },
-                                color = colors.accent,
-                                trackColor = colors.tonalFill,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(24.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { activeDownloadProgress.coerceIn(0.05f, 1f) },
+                                    color = colors.accent,
+                                    trackColor = colors.tonalFill,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cancel download",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                         }
                         isOffline -> {
                             Icon(
@@ -491,6 +509,39 @@ fun NowPlayingScreen(
                 }
             )
         }
+    }
+
+    if (showRemoveOfflineDialog) {
+        val label = activeSurah?.englishName ?: "Surah $activeSurahNumber"
+        AlertDialog(
+            onDismissRequest = { showRemoveOfflineDialog = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Remove offline Surah?") },
+            text = { Text("$label will be removed from offline storage on this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteOfflineSurah(activeSurahNumber)
+                        showRemoveOfflineDialog = false
+                        Toast.makeText(
+                            context,
+                            "Removed $label from offline storage",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.testTag("full_player_confirm_delete_button")
+                ) {
+                    Text("Remove", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveOfflineDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 

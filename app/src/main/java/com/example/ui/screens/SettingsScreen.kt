@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.TimePickerDialog
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -29,7 +36,10 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -89,6 +99,7 @@ import com.example.ui.theme.SepiaSurfaceRaised
 import com.example.ui.theme.SepiaTextPrimary
 import com.example.ui.viewmodel.DeenViewModel
 import com.example.ui.viewmodel.Screen
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -113,11 +124,90 @@ fun SettingsScreen(
     val selectedReciter by viewModel.selectedReciter.collectAsState()
     val downloadedSurahs by viewModel.downloadedSurahs.collectAsState()
     val offlineAudioBytes by viewModel.offlineAudioBytes.collectAsState()
+    val reciterStorageBreakdown by viewModel.reciterStorageBreakdown.collectAsState()
+    val hapticFeedback by viewModel.hapticFeedback.collectAsState()
+    val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
+    val wifiOnlyUpdates by viewModel.wifiOnlyUpdates.collectAsState()
+    val latestReleaseNotes by viewModel.latestReleaseNotes.collectAsState()
+    val morningEnabled by viewModel.morningReminderEnabled.collectAsState()
+    val morningHour by viewModel.morningReminderHour.collectAsState()
+    val morningMinute by viewModel.morningReminderMinute.collectAsState()
+    val eveningEnabled by viewModel.eveningReminderEnabled.collectAsState()
+    val eveningHour by viewModel.eveningReminderHour.collectAsState()
+    val eveningMinute by viewModel.eveningReminderMinute.collectAsState()
+    val kahfEnabled by viewModel.kahfReminderEnabled.collectAsState()
+    val kahfHour by viewModel.kahfReminderHour.collectAsState()
+    val kahfMinute by viewModel.kahfReminderMinute.collectAsState()
     val savedCount = bookmarkedAyahs.size + favoriteDuaIds.size
 
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearAudioDialog by remember { mutableStateOf(false) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
+    var pendingClearReciter by remember { mutableStateOf<com.example.audio.ReciterStorageInfo?>(null) }
+    var pendingReminderAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val appUpdateState by viewModel.appUpdateState.collectAsState()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingReminderAction
+        pendingReminderAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            Toast.makeText(context, "Notification permission is needed for reminders.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val runWithNotificationPermission: (() -> Unit) -> Unit = { action ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                action()
+            } else {
+                pendingReminderAction = action
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            action()
+        }
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val json = viewModel.exportBackupJson()
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error("Could not open destination file.")
+        }.onSuccess {
+            Toast.makeText(context, "Backup saved", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(context, "Could not save backup", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            } ?: error("Could not read file.")
+            viewModel.importBackupJson(json).getOrThrow()
+        }.onSuccess { summary ->
+            Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
+        }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Invalid backup file", Toast.LENGTH_LONG).show()
+        }
+    }
 
     val isCheckingUpdate = appUpdateState is AppUpdateState.Checking
     val availableUpdateRelease = when (val state = appUpdateState) {
@@ -129,9 +219,9 @@ fun SettingsScreen(
     val updateStatusText = when (val state = appUpdateState) {
         is AppUpdateState.Checking -> "Checking for updates..."
         is AppUpdateState.UpToDate -> "You're on the latest update"
-        is AppUpdateState.UpdateAvailable -> "v${state.release.versionName} available · tap to update"
-        is AppUpdateState.Downloading -> "Downloading update · ${(state.progress * 100f).toInt()}%"
-        is AppUpdateState.Downloaded -> "Ready to save & install"
+        is AppUpdateState.UpdateAvailable -> "New update ready · tap to install"
+        is AppUpdateState.Downloading -> "Updating · ${(state.progress * 100f).toInt()}%"
+        is AppUpdateState.Downloaded -> "Ready to install"
         is AppUpdateState.Error -> state.message
         AppUpdateState.Idle -> "Tap to check for updates"
     }
@@ -384,6 +474,16 @@ fun SettingsScreen(
 
                         HairlineDivider(startIndent = 16.dp)
 
+                        SettingToggleRow(
+                            title = "Haptic feedback",
+                            subtitle = "Gentle vibration on Tasbih and counter taps",
+                            checked = hapticFeedback,
+                            onCheckedChange = { viewModel.setHapticFeedback(it) },
+                            testTag = "settings_haptic_switch"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
                         NativeListRow(
                             title = "Reset reading defaults",
                             subtitle = "Restore font sizes, script & display toggles",
@@ -432,13 +532,32 @@ fun SettingsScreen(
                             testTag = "settings_player_row"
                         )
 
+                        reciterStorageBreakdown.forEach { info ->
+                            HairlineDivider(startIndent = 62.dp)
+                            val subtitleText = if (info.savedSurahs > 0) {
+                                "${info.savedSurahs} Surahs · ${formatOfflineSize(info.bytes)}"
+                            } else {
+                                "Saved verses · ${formatOfflineSize(info.bytes)}"
+                            }
+                            NativeListRow(
+                                title = info.reciter.displayName,
+                                subtitle = subtitleText,
+                                leadingIcon = Icons.Outlined.DeleteOutline,
+                                leadingTint = colors.textSecondary,
+                                trailingText = "Clear",
+                                showChevron = false,
+                                onClick = { pendingClearReciter = info },
+                                testTag = "settings_clear_reciter_${info.reciter.id}"
+                            )
+                        }
+
                         if (offlineAudioBytes > 0L) {
                             HairlineDivider(startIndent = 62.dp)
                             NativeListRow(
-                                title = "Clear offline audio",
+                                title = if (reciterStorageBreakdown.size > 1) "Clear all offline audio" else "Clear offline audio",
                                 subtitle = "Free ${formatOfflineSize(offlineAudioBytes)} of downloaded audio",
                                 leadingIcon = Icons.Outlined.DeleteOutline,
-                                leadingTint = colors.accent,
+                                leadingTint = colors.destructive,
                                 showChevron = false,
                                 onClick = { showClearAudioDialog = true },
                                 testTag = "settings_clear_audio_row"
@@ -484,7 +603,110 @@ fun SettingsScreen(
                 }
             }
 
-            // Minimal About section
+            // Local Daily & Friday Reminders
+            item {
+                Column {
+                    SectionHeader(text = "Reminders")
+                    GroupedContainer {
+                        ReminderScheduleRow(
+                            title = "Morning Adhkar",
+                            subtitle = "Daily at ${formatReminderTime(morningHour, morningMinute)}",
+                            checked = morningEnabled,
+                            onToggle = { enabled ->
+                                if (enabled) {
+                                    runWithNotificationPermission { viewModel.setMorningReminder(true) }
+                                } else {
+                                    viewModel.setMorningReminder(false)
+                                }
+                            },
+                            onPickTime = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m -> viewModel.setMorningReminder(morningEnabled, h, m) },
+                                    morningHour,
+                                    morningMinute,
+                                    false
+                                ).show()
+                            },
+                            testTag = "settings_reminder_morning"
+                        )
+                        HairlineDivider(startIndent = 16.dp)
+                        ReminderScheduleRow(
+                            title = "Evening Adhkar",
+                            subtitle = "Daily at ${formatReminderTime(eveningHour, eveningMinute)}",
+                            checked = eveningEnabled,
+                            onToggle = { enabled ->
+                                if (enabled) {
+                                    runWithNotificationPermission { viewModel.setEveningReminder(true) }
+                                } else {
+                                    viewModel.setEveningReminder(false)
+                                }
+                            },
+                            onPickTime = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m -> viewModel.setEveningReminder(eveningEnabled, h, m) },
+                                    eveningHour,
+                                    eveningMinute,
+                                    false
+                                ).show()
+                            },
+                            testTag = "settings_reminder_evening"
+                        )
+                        HairlineDivider(startIndent = 16.dp)
+                        ReminderScheduleRow(
+                            title = "Friday · Surah Al-Kahf",
+                            subtitle = "Every Friday at ${formatReminderTime(kahfHour, kahfMinute)}",
+                            checked = kahfEnabled,
+                            onToggle = { enabled ->
+                                if (enabled) {
+                                    runWithNotificationPermission { viewModel.setKahfReminder(true) }
+                                } else {
+                                    viewModel.setKahfReminder(false)
+                                }
+                            },
+                            onPickTime = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m -> viewModel.setKahfReminder(kahfEnabled, h, m) },
+                                    kahfHour,
+                                    kahfMinute,
+                                    false
+                                ).show()
+                            },
+                            testTag = "settings_reminder_kahf"
+                        )
+                    }
+                }
+            }
+
+            // Local Backup & Restore via Android Storage Access Framework
+            item {
+                Column {
+                    SectionHeader(text = "Backup & Restore")
+                    GroupedContainer {
+                        NativeListRow(
+                            title = "Back up saved data",
+                            subtitle = "Export bookmarks, saved duas & progress",
+                            leadingIcon = Icons.Outlined.FileUpload,
+                            leadingTint = colors.accent,
+                            onClick = { exportBackupLauncher.launch("deen-space-backup.json") },
+                            testTag = "settings_backup_export_row"
+                        )
+                        HairlineDivider(startIndent = 62.dp)
+                        NativeListRow(
+                            title = "Restore from backup",
+                            subtitle = "Import a saved Deen Space backup file",
+                            leadingIcon = Icons.Outlined.FileDownload,
+                            leadingTint = colors.textSecondary,
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                            testTag = "settings_backup_import_row"
+                        )
+                    }
+                }
+            }
+
+            // Minimal About & Updates section
             item {
                 Column {
                     SectionHeader(text = "About")
@@ -511,6 +733,37 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag("settings_version_value")
                             )
                         }
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        SettingToggleRow(
+                            title = "Auto-check for updates",
+                            subtitle = "Check quietly when opening the app",
+                            checked = autoCheckUpdates,
+                            onCheckedChange = { viewModel.setAutoCheckUpdates(it) },
+                            testTag = "settings_auto_update_switch"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        SettingToggleRow(
+                            title = "Wi-Fi only downloads",
+                            subtitle = "Avoid downloading updates on mobile data",
+                            checked = wifiOnlyUpdates,
+                            onCheckedChange = { viewModel.setWifiOnlyUpdates(it) },
+                            testTag = "settings_wifi_only_update_switch"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        NativeListRow(
+                            title = "What's New",
+                            subtitle = "Highlights from the latest release",
+                            leadingIcon = Icons.Outlined.NewReleases,
+                            leadingTint = colors.accent,
+                            onClick = { showWhatsNewDialog = true },
+                            testTag = "settings_whats_new_row"
+                        )
 
                         HairlineDivider(startIndent = 16.dp)
 
@@ -617,6 +870,115 @@ fun SettingsScreen(
                     Text("Cancel", color = colors.textSecondary)
                 }
             }
+        )
+    }
+
+    pendingClearReciter?.let { info ->
+        AlertDialog(
+            onDismissRequest = { pendingClearReciter = null },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Clear ${info.reciter.displayName}?") },
+            text = { Text("${formatOfflineSize(info.bytes)} of saved audio for ${info.reciter.displayName} will be removed from this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearReciterOfflineAudio(info.reciter)
+                        pendingClearReciter = null
+                        Toast.makeText(context, "Cleared ${info.reciter.displayName}", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.testTag("settings_clear_reciter_confirm")
+                ) {
+                    Text("Clear", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingClearReciter = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showWhatsNewDialog) {
+        val defaultNotes = """
+            • Morning & Evening Adhkar cards on the Duas page with live progress
+            • Friday Surah Al-Kahf & daily Adhkar reminders (banner + notifications)
+            • Layered geometric Tasbih dial with step-by-step gold bead dots
+            • 99 Names 2-column card grid with Grid / List toggle
+            • Haptic toggle, auto-update & Wi-Fi-only switches, and backup/restore
+        """.trimIndent()
+        AlertDialog(
+            onDismissRequest = { showWhatsNewDialog = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("What's New · ${BuildConfig.VERSION_NAME}") },
+            text = {
+                Text(
+                    text = latestReleaseNotes?.takeIf { it.isNotBlank() } ?: defaultNotes,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showWhatsNewDialog = false },
+                    modifier = Modifier.testTag("settings_whats_new_close")
+                ) {
+                    Text("Done", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+}
+
+private fun formatReminderTime(hour24: Int, minute: Int): String {
+    val amPm = if (hour24 < 12) "AM" else "PM"
+    val h12 = when {
+        hour24 == 0 -> 12
+        hour24 > 12 -> hour24 - 12
+        else -> hour24
+    }
+    return String.format(Locale.US, "%d:%02d %s", h12, minute, amPm)
+}
+
+@Composable
+private fun ReminderScheduleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onPickTime: () -> Unit,
+    testTag: String
+) {
+    val colors = DeenTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clickable(onClick = onPickTime)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (checked) colors.accent else colors.textTertiary
+            )
+        }
+        TelegramToggleSwitch(
+            checked = checked,
+            onCheckedChange = onToggle,
+            testTag = "${testTag}_switch"
         )
     }
 }

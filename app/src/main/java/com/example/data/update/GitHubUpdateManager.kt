@@ -25,7 +25,8 @@ data class GitHubReleaseInfo(
     val apkDownloadUrl: String,
     val apkFileName: String,
     val apkSizeBytes: Long,
-    val expectedSha256: String? = null
+    val expectedSha256: String? = null,
+    val versionCode: Long? = null
 )
 
 sealed interface AppUpdateState {
@@ -52,11 +53,10 @@ sealed interface AppUpdateState {
 
 /**
  * Checks GitHub Releases directly inside the app (no Play Store routing) and streams
- * APK updates into cache storage with live progress updates.
+ * APK updates into cache storage with live progress updates and SHA-256 verification.
  *
- * Uses zero restricted permissions (no REQUEST_INSTALL_PACKAGES); downloaded APKs are
- * saved via Android's Storage Access Framework or opened via the browser so the user
- * remains in full control of installation.
+ * Downloaded APKs are verified (archive integrity, package name, versionCode, and
+ * signing certificate) and installed through Android's in-app PackageInstaller session.
  */
 class GitHubUpdateManager(
     context: Context,
@@ -89,6 +89,11 @@ class GitHubUpdateManager(
             return match?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
         }
 
+        fun extractVersionCodeFromNotes(rawBody: String): Long? {
+            val match = Regex("""Version Code[:\s\*`]*(\d+)""", RegexOption.IGNORE_CASE).find(rawBody)
+            return match?.groupValues?.getOrNull(1)?.toLongOrNull()
+        }
+
         fun computeFileSha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -109,6 +114,27 @@ class GitHubUpdateManager(
                 .substringBefore('-')
                 .substringBefore('+')
                 .trim()
+        }
+
+        fun isReleaseNewer(
+            release: GitHubReleaseInfo,
+            currentVersionName: String,
+            currentVersionCode: Long
+        ): Boolean {
+            // Prefer Android's monotonic versionCode when published on the release.
+            val remoteCode = release.versionCode
+            if (remoteCode != null && currentVersionCode > 0L) {
+                return remoteCode > currentVersionCode
+            }
+            // Legacy 1.17.x releases predate the 0.10 restart and have lower versionCode.
+            val remoteParts = parseNumericParts(release.tagName)
+            val currentParts = parseNumericParts(currentVersionName)
+            if (remoteParts.size >= 2 && currentParts.isNotEmpty() &&
+                currentParts[0] == 0 && remoteParts[0] == 1 && remoteParts[1] == 17
+            ) {
+                return false
+            }
+            return isNewerVersion(release.tagName, currentVersionName)
         }
 
         fun isNewerVersion(remoteTagOrVersion: String, currentVersion: String): Boolean {
@@ -137,6 +163,7 @@ class GitHubUpdateManager(
                 .filterNot { line ->
                     line.startsWith("### Verification") ||
                         line.startsWith("- **SHA-256:**") ||
+                        line.startsWith("- **Version Code:**") ||
                         line.startsWith("- **File:**") ||
                         line.startsWith("SHA-256:") ||
                         line.startsWith("1. Download") ||
@@ -207,6 +234,7 @@ class GitHubUpdateManager(
                 val title = json.optString("name").ifBlank { "Deen Space v$versionName" }
                 val rawBody = json.optString("body")
                 val expectedSha256 = extractSha256FromNotes(rawBody)
+                val versionCode = extractVersionCodeFromNotes(rawBody)
                 val notes = cleanReleaseNotes(rawBody)
 
                 val assets = json.optJSONArray("assets")
@@ -243,7 +271,8 @@ class GitHubUpdateManager(
                     apkDownloadUrl = apkUrl,
                     apkFileName = apkFileName,
                     apkSizeBytes = apkSize,
-                    expectedSha256 = expectedSha256
+                    expectedSha256 = expectedSha256,
+                    versionCode = versionCode
                 )
             }
         }

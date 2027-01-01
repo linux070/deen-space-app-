@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,7 +43,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -230,6 +239,25 @@ fun PlayerScreen(
     var localSearchQuery by remember { mutableStateOf("") }
     val effectiveSearchQuery = externalSearchQuery ?: localSearchQuery
     var activeFilter by remember { mutableStateOf(PlayerFilter.ALL) }
+    var pendingDeleteSurah by remember { mutableStateOf<SurahMeta?>(null) }
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> /* Audio still plays normally regardless of notification permission. */ }
+
+    val requestNotificationPermissionIfNeeded = {
+        if (!askedNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                askedNotificationPermission = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     LaunchedEffect(surahError) {
         surahError?.let { msg ->
@@ -397,17 +425,26 @@ fun PlayerScreen(
                                 isPreparing = isThisPreparing,
                                 isSavedOffline = isSavedOffline,
                                 downloadProgress = progress,
-                                onPlayClick = { viewModel.toggleSurahAudio(surah.number) },
+                                onPlayClick = {
+                                    requestNotificationPermissionIfNeeded()
+                                    viewModel.toggleSurahAudio(surah.number)
+                                },
                                 onDownloadClick = {
-                                    if (isSavedOffline) {
-                                        viewModel.deleteOfflineSurah(surah.number)
-                                        Toast.makeText(
-                                            context,
-                                            "Removed ${surah.englishName} from offline storage",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
-                                        viewModel.downloadSurahOffline(surah.number)
+                                    when {
+                                        progress != null -> {
+                                            viewModel.cancelSurahDownload(surah.number)
+                                            Toast.makeText(
+                                                context,
+                                                "Cancelled ${surah.englishName} download",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        isSavedOffline -> {
+                                            pendingDeleteSurah = surah
+                                        }
+                                        else -> {
+                                            viewModel.downloadSurahOffline(surah.number)
+                                        }
                                     }
                                 }
                             )
@@ -454,6 +491,38 @@ fun PlayerScreen(
                 onStop = { viewModel.stopSurahAudio() }
             )
         }
+    }
+
+    pendingDeleteSurah?.let { surah ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteSurah = null },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Remove offline Surah?") },
+            text = { Text("${surah.englishName} will be removed from offline storage on this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteOfflineSurah(surah.number)
+                        pendingDeleteSurah = null
+                        Toast.makeText(
+                            context,
+                            "Removed ${surah.englishName} from offline storage",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.testTag("player_confirm_delete_button")
+                ) {
+                    Text("Remove", color = colors.destructive, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSurah = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -670,13 +739,21 @@ private fun PlayerSurahRow(
         ) {
             when {
                 downloadProgress != null -> {
-                    CircularProgressIndicator(
-                        progress = { downloadProgress.coerceIn(0.05f, 1f) },
-                        color = colors.accent,
-                        trackColor = colors.tonalFill,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            progress = { downloadProgress.coerceIn(0.05f, 1f) },
+                            color = colors.accent,
+                            trackColor = colors.tonalFill,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel ${surah.englishName} download",
+                            tint = colors.accent,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
                 }
                 isSavedOffline -> {
                     Icon(

@@ -75,11 +75,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +93,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.DuaItem
 import com.example.ui.components.AppSearchBar
 import com.example.ui.components.AppTopBar
@@ -221,6 +229,15 @@ fun DuasScreen(
     }
     val totalGuidanceCount = allDailyGuidanceTasks.size
     val timeGuidance = remember(currentHour) { currentTimeGuidance(currentHour) }
+
+    val morningDuas = remember(duas) { duas.filter { it.category.equals("morning", ignoreCase = true) } }
+    val eveningDuas = remember(duas) { duas.filter { it.category.equals("evening", ignoreCase = true) } }
+    val morningCompleted = remember(morningDuas, duaCounts) {
+        morningDuas.count { (duaCounts[it.id] ?: 0) >= it.repeatTarget.coerceAtLeast(1) }
+    }
+    val eveningCompleted = remember(eveningDuas, duaCounts) {
+        eveningDuas.count { (duaCounts[it.id] ?: 0) >= it.repeatTarget.coerceAtLeast(1) }
+    }
 
     val countsByCategory = remember(duas) {
         duas.groupingBy { it.category.lowercase() }.eachCount()
@@ -396,18 +413,19 @@ fun DuasScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Time-aware Daily Guidance card matching Home's Continue Reciting styling
+                // Atmospheric Daily Adhkar Morning & Evening card pair
                 item(key = "daily_guidance_tracker") {
-                    DailyGuidanceHeroCard(
-                        timeGuidance = timeGuidance,
-                        completedCount = completedGuidanceCount,
-                        totalCount = totalGuidanceCount,
-                        onOpenTimeAdhkar = {
-                            viewModel.openDuaCategory(timeGuidance.categoryId, timeGuidance.title)
-                        },
-                        onOpenChecklist = {
-                            viewModel.navigateTo(Screen.DailyGuidance)
-                        }
+                    DailyAdhkarCardsSection(
+                        morningCompleted = morningCompleted,
+                        morningTotal = morningDuas.size,
+                        eveningCompleted = eveningCompleted,
+                        eveningTotal = eveningDuas.size,
+                        checklistCompleted = completedGuidanceCount,
+                        checklistTotal = totalGuidanceCount,
+                        activePeriod = timeGuidance.periodLabel,
+                        onOpenMorning = { viewModel.openDuaCategory("morning", "Morning") },
+                        onOpenEvening = { viewModel.openDuaCategory("evening", "Evening") },
+                        onOpenChecklist = { viewModel.navigateTo(Screen.DailyGuidance) }
                     )
                 }
 
@@ -451,157 +469,258 @@ fun DuasScreen(
 }
 
 @Composable
-private fun DailyGuidanceHeroCard(
-    timeGuidance: TimeGuidanceRecommendation,
-    completedCount: Int,
-    totalCount: Int,
-    onOpenTimeAdhkar: () -> Unit,
+private fun DailyAdhkarCardsSection(
+    morningCompleted: Int,
+    morningTotal: Int,
+    eveningCompleted: Int,
+    eveningTotal: Int,
+    checklistCompleted: Int,
+    checklistTotal: Int,
+    activePeriod: String,
+    onOpenMorning: () -> Unit,
+    onOpenEvening: () -> Unit,
     onOpenChecklist: () -> Unit
 ) {
     val colors = DeenTheme.colors
-    val safeTotal = totalCount.coerceAtLeast(1)
-    val safeCompleted = completedCount.coerceIn(0, safeTotal)
-    val progress = (safeCompleted.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
+    val safeChecklistTotal = checklistTotal.coerceAtLeast(1)
+    val safeChecklistDone = checklistCompleted.coerceIn(0, safeChecklistTotal)
 
-    GroupedContainer(
-        cornerRadius = 20.dp,
+    Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .testTag("duas_daily_guidance_card")
+            .fillMaxWidth()
+            .testTag("duas_daily_guidance_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Upper hero section matching Home's ContinueRecitingCard
-            Row(
+        SectionHeader(
+            text = "Daily Adhkar",
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("duas_time_guidance_row"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AtmosphericAdhkarCard(
+                title = "Morning",
+                arabicTitle = "أَذْكَارُ الصَّبَاحِ",
+                completed = morningCompleted,
+                total = morningTotal,
+                icon = Icons.Outlined.WbSunny,
+                drawableRes = R.drawable.img_adhkar_morning_1798797263578,
+                isMorning = true,
+                isHighlighted = activePeriod.equals("Morning", ignoreCase = true),
+                onClick = onOpenMorning,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenTimeAdhkar)
-                    .padding(horizontal = 20.dp, vertical = 20.dp)
-                    .testTag("duas_time_guidance_row"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.accentSoft,
-                    border = BorderStroke(0.8.dp, colors.accent.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = timeGuidance.icon,
-                            contentDescription = timeGuidance.periodLabel,
-                            tint = colors.accent,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                    .weight(1f)
+                    .testTag("adhkar_card_morning")
+            )
 
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "DAILY GUIDANCE · ${timeGuidance.periodLabel.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.0.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = colors.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = timeGuidance.title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = timeGuidance.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Open ${timeGuidance.title}",
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            // Progress track aligned to the same 20dp inner margins as ContinueRecitingCard
-            Box(
+            AtmosphericAdhkarCard(
+                title = "Evening",
+                arabicTitle = "أَذْكَارُ الْمَسَاءِ",
+                completed = eveningCompleted,
+                total = eveningTotal,
+                icon = Icons.Outlined.NightsStay,
+                drawableRes = R.drawable.img_adhkar_evening_1798797263940,
+                isMorning = false,
+                isHighlighted = activePeriod.equals("Evening", ignoreCase = true) ||
+                    activePeriod.equals("Night", ignoreCase = true),
+                onClick = onOpenEvening,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(colors.tonalFill)
-            ) {
-                if (progress > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(colors.accent)
-                    )
-                }
-            }
+                    .weight(1f)
+                    .testTag("adhkar_card_evening")
+            )
+        }
 
-            // Tappable footer row opening the full Daily Checklist
+        // Compact Daily Checklist entry row below the atmospheric cards
+        GroupedContainer(cornerRadius = 14.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenChecklist)
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
                     .testTag("duas_explore_daily_guidance"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Daily Checklist",
-                    style = MaterialTheme.typography.bodySmall.copy(
+                    style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Medium
                     ),
-                    color = colors.textSecondary
+                    color = colors.textPrimary
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "$safeCompleted / $safeTotal",
+                        text = "$safeChecklistDone / $safeChecklistTotal",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = colors.textTertiary
+                        color = colors.textSecondary
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Open Daily Checklist",
+                        contentDescription = "Open daily checklist",
                         tint = colors.textTertiary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AtmosphericAdhkarCard(
+    title: String,
+    arabicTitle: String,
+    completed: Int,
+    total: Int,
+    icon: ImageVector,
+    drawableRes: Int,
+    isMorning: Boolean,
+    isHighlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val safeTotal = total.coerceAtLeast(1)
+    val safeCompleted = completed.coerceIn(0, safeTotal)
+    val progress = (safeCompleted.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
+    val dotGold = Color(0xFFE5BE72)
+    val scrimColors = if (isMorning) {
+        listOf(
+            Color(0xFF1F352E).copy(alpha = 0.56f),
+            Color(0xFF192823).copy(alpha = 0.42f),
+            Color(0xFF13201C).copy(alpha = 0.78f)
+        )
+    } else {
+        listOf(
+            Color(0xFF0A141A).copy(alpha = 0.46f),
+            Color(0xFF0B181F).copy(alpha = 0.40f),
+            Color(0xFF070F14).copy(alpha = 0.84f)
+        )
+    }
+    val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (isMorning) Color(0xFF28423A) else Color(0xFF0D1C23),
+        border = BorderStroke(
+            width = if (isHighlighted) 1.dp else 0.6.dp,
+            color = if (isHighlighted) dotGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f)
+        ),
+        modifier = modifier
+            .height(152.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = drawableRes,
+                contentDescription = null,
+                placeholder = previewPainter,
+                error = previewPainter,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // Crop slightly tighter on the evening watercolor illustration to hide paper edges
+                        val s = if (isMorning) 1.04f else 1.16f
+                        scaleX = s
+                        scaleY = s
+                    }
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(colors = scrimColors))
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = if (isMorning) Color(0xFFFFE5A6) else Color(0xFFF3E4B8),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "$safeCompleted/$total",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color.White.copy(alpha = 0.92f)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = arabicTitle,
+                        fontFamily = DeenTheme.arabicFont,
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp,
+                        color = dotGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 17.sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // Slim bottom progress track with active dot indicator
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.30f))
+                        )
+                        if (progress > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress.coerceAtLeast(0.06f))
+                                    .height(3.5.dp)
+                                    .clip(CircleShape)
+                                    .background(dotGold)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(dotGold)
+                        )
+                    }
                 }
             }
         }

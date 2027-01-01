@@ -103,6 +103,45 @@ class UserPreferencesRepository(context: Context) {
     )
     val dismissedUpdateTag: StateFlow<String?> = _dismissedUpdateTag.asStateFlow()
 
+    private val _autoCheckUpdates = MutableStateFlow(prefs.getBoolean("auto_check_updates", true))
+    val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
+    private val _wifiOnlyUpdates = MutableStateFlow(prefs.getBoolean("wifi_only_updates", false))
+    val wifiOnlyUpdates: StateFlow<Boolean> = _wifiOnlyUpdates.asStateFlow()
+
+    private val _namesGridView = MutableStateFlow(prefs.getBoolean("names_grid_view", true))
+    val namesGridView: StateFlow<Boolean> = _namesGridView.asStateFlow()
+
+    private val _latestReleaseNotes = MutableStateFlow(prefs.getString("latest_release_notes", null))
+    val latestReleaseNotes: StateFlow<String?> = _latestReleaseNotes.asStateFlow()
+
+    private val _dismissedHomeReminderKey = MutableStateFlow(
+        prefs.getString("dismissed_home_reminder_key", null)
+    )
+    val dismissedHomeReminderKey: StateFlow<String?> = _dismissedHomeReminderKey.asStateFlow()
+
+    // Local Reminder Preferences
+    private val _morningReminderEnabled = MutableStateFlow(prefs.getBoolean("reminder_morning_enabled", false))
+    val morningReminderEnabled: StateFlow<Boolean> = _morningReminderEnabled.asStateFlow()
+    private val _morningReminderHour = MutableStateFlow(prefs.getInt("reminder_morning_hour", 6).coerceIn(0, 23))
+    val morningReminderHour: StateFlow<Int> = _morningReminderHour.asStateFlow()
+    private val _morningReminderMinute = MutableStateFlow(prefs.getInt("reminder_morning_minute", 0).coerceIn(0, 59))
+    val morningReminderMinute: StateFlow<Int> = _morningReminderMinute.asStateFlow()
+
+    private val _eveningReminderEnabled = MutableStateFlow(prefs.getBoolean("reminder_evening_enabled", false))
+    val eveningReminderEnabled: StateFlow<Boolean> = _eveningReminderEnabled.asStateFlow()
+    private val _eveningReminderHour = MutableStateFlow(prefs.getInt("reminder_evening_hour", 17).coerceIn(0, 23))
+    val eveningReminderHour: StateFlow<Int> = _eveningReminderHour.asStateFlow()
+    private val _eveningReminderMinute = MutableStateFlow(prefs.getInt("reminder_evening_minute", 30).coerceIn(0, 59))
+    val eveningReminderMinute: StateFlow<Int> = _eveningReminderMinute.asStateFlow()
+
+    private val _kahfReminderEnabled = MutableStateFlow(prefs.getBoolean("reminder_kahf_enabled", false))
+    val kahfReminderEnabled: StateFlow<Boolean> = _kahfReminderEnabled.asStateFlow()
+    private val _kahfReminderHour = MutableStateFlow(prefs.getInt("reminder_kahf_hour", 9).coerceIn(0, 23))
+    val kahfReminderHour: StateFlow<Int> = _kahfReminderHour.asStateFlow()
+    private val _kahfReminderMinute = MutableStateFlow(prefs.getInt("reminder_kahf_minute", 0).coerceIn(0, 59))
+    val kahfReminderMinute: StateFlow<Int> = _kahfReminderMinute.asStateFlow()
+
     // Persisted Tasbih State
     fun getTasbihPresetId(): String = prefs.getString("tasbih_preset_id", "subhanallah") ?: "subhanallah"
     fun getTasbihCount(): Int = prefs.getInt("tasbih_count", 0)
@@ -477,5 +516,320 @@ class UserPreferencesRepository(context: Context) {
             arr.put(obj)
         }
         prefs.edit().putString("custom_tasbih_presets_json", arr.toString()).commit()
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_check_updates", enabled).commit()
+        _autoCheckUpdates.value = enabled
+    }
+
+    fun setWifiOnlyUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean("wifi_only_updates", enabled).commit()
+        _wifiOnlyUpdates.value = enabled
+    }
+
+    fun setNamesGridView(isGrid: Boolean) {
+        prefs.edit().putBoolean("names_grid_view", isGrid).commit()
+        _namesGridView.value = isGrid
+    }
+
+    fun setLatestReleaseNotes(notes: String?) {
+        val clean = notes?.takeIf { it.isNotBlank() }
+        val editor = prefs.edit()
+        if (clean == null) editor.remove("latest_release_notes") else editor.putString("latest_release_notes", clean)
+        editor.apply()
+        _latestReleaseNotes.value = clean
+    }
+
+    fun setDismissedHomeReminderKey(key: String?) {
+        val clean = key?.takeIf { it.isNotBlank() }
+        val editor = prefs.edit()
+        if (clean == null) editor.remove("dismissed_home_reminder_key") else editor.putString("dismissed_home_reminder_key", clean)
+        editor.commit()
+        _dismissedHomeReminderKey.value = clean
+    }
+
+    fun setMorningReminder(enabled: Boolean, hour: Int = _morningReminderHour.value, minute: Int = _morningReminderMinute.value) {
+        val safeH = hour.coerceIn(0, 23)
+        val safeM = minute.coerceIn(0, 59)
+        prefs.edit()
+            .putBoolean("reminder_morning_enabled", enabled)
+            .putInt("reminder_morning_hour", safeH)
+            .putInt("reminder_morning_minute", safeM)
+            .commit()
+        _morningReminderEnabled.value = enabled
+        _morningReminderHour.value = safeH
+        _morningReminderMinute.value = safeM
+    }
+
+    fun setEveningReminder(enabled: Boolean, hour: Int = _eveningReminderHour.value, minute: Int = _eveningReminderMinute.value) {
+        val safeH = hour.coerceIn(0, 23)
+        val safeM = minute.coerceIn(0, 59)
+        prefs.edit()
+            .putBoolean("reminder_evening_enabled", enabled)
+            .putInt("reminder_evening_hour", safeH)
+            .putInt("reminder_evening_minute", safeM)
+            .commit()
+        _eveningReminderEnabled.value = enabled
+        _eveningReminderHour.value = safeH
+        _eveningReminderMinute.value = safeM
+    }
+
+    fun setKahfReminder(enabled: Boolean, hour: Int = _kahfReminderHour.value, minute: Int = _kahfReminderMinute.value) {
+        val safeH = hour.coerceIn(0, 23)
+        val safeM = minute.coerceIn(0, 59)
+        prefs.edit()
+            .putBoolean("reminder_kahf_enabled", enabled)
+            .putInt("reminder_kahf_hour", safeH)
+            .putInt("reminder_kahf_minute", safeM)
+            .commit()
+        _kahfReminderEnabled.value = enabled
+        _kahfReminderHour.value = safeH
+        _kahfReminderMinute.value = safeM
+    }
+
+    /** Serializes user-authored data and preferences to a versioned portable JSON snapshot. */
+    fun exportBackupJson(): String {
+        val root = JSONObject()
+        root.put("schemaVersion", 1)
+        root.put("app", "Deen Space")
+        root.put("exportedAt", System.currentTimeMillis())
+
+        val prefsObj = JSONObject().apply {
+            put("themeMode", _themeMode.value.name)
+            put("appFontFamily", _appFontFamily.value.name)
+            put("arabicScriptFont", _arabicScriptFont.value.name)
+            put("arabicLineSpacing", _arabicLineSpacing.value.name)
+            put("arabicFontSize", _arabicFontSize.value.toDouble())
+            put("translationFontSize", _translationFontSize.value.toDouble())
+            put("showTransliteration", _showTransliteration.value)
+            put("showTranslation", _showTranslation.value)
+            put("hapticFeedback", _hapticFeedback.value)
+            put("keepScreenOn", _keepScreenOn.value)
+            put("autoTrackReading", _autoTrackReading.value)
+            put("hijriDayOffset", _hijriDayOffset.value)
+            put("selectedReciterId", _selectedReciter.value.id)
+            put("preferDuaPager", _preferDuaPager.value)
+            put("preferQuranMushafMode", _preferQuranMushafMode.value)
+            put("namesGridView", _namesGridView.value)
+            put("autoCheckUpdates", _autoCheckUpdates.value)
+            put("wifiOnlyUpdates", _wifiOnlyUpdates.value)
+        }
+        root.put("preferences", prefsObj)
+
+        val remindersObj = JSONObject().apply {
+            put("morningEnabled", _morningReminderEnabled.value)
+            put("morningHour", _morningReminderHour.value)
+            put("morningMinute", _morningReminderMinute.value)
+            put("eveningEnabled", _eveningReminderEnabled.value)
+            put("eveningHour", _eveningReminderHour.value)
+            put("eveningMinute", _eveningReminderMinute.value)
+            put("kahfEnabled", _kahfReminderEnabled.value)
+            put("kahfHour", _kahfReminderHour.value)
+            put("kahfMinute", _kahfReminderMinute.value)
+        }
+        root.put("reminders", remindersObj)
+
+        val bookmarksArr = JSONArray()
+        _bookmarkedAyahs.value.forEach { item ->
+            bookmarksArr.put(JSONObject().apply {
+                put("surahNumber", item.surahNumber)
+                put("surahName", item.surahName)
+                put("ayahNumber", item.ayahNumber)
+                put("arabicText", item.arabicText)
+                put("translation", item.translation)
+                put("timestamp", item.timestamp)
+            })
+        }
+        root.put("bookmarkedAyahs", bookmarksArr)
+
+        val favDuasArr = JSONArray()
+        _favoriteDuaIds.value.forEach { favDuasArr.put(it) }
+        root.put("favoriteDuaIds", favDuasArr)
+
+        val customTasbihArr = JSONArray()
+        _customTasbihPresets.value.forEach { item ->
+            customTasbihArr.put(JSONObject().apply {
+                put("id", item.id)
+                put("arabicLabel", item.arabicLabel)
+                put("transliteration", item.transliteration)
+                put("meaning", item.meaning)
+                put("defaultTarget", item.defaultTarget)
+            })
+        }
+        root.put("customTasbihPresets", customTasbihArr)
+
+        root.put("tasbih", JSONObject().apply {
+            put("presetId", getTasbihPresetId())
+            put("count", getTasbihCount())
+            put("target", getTasbihTarget())
+            put("laps", getTasbihLaps())
+            put("total", getTasbihTotal())
+        })
+
+        _lastReadSurah.value?.let { last ->
+            root.put("lastReadSurah", JSONObject().apply {
+                put("surahNumber", last.surahNumber)
+                put("englishName", last.englishName)
+                put("arabicName", last.arabicName)
+                put("numberOfAyahs", last.numberOfAyahs)
+                put("lastAyah", last.lastAyah)
+                put("lastPage", last.lastPage)
+                put("totalPages", last.totalPages)
+            })
+        }
+
+        return root.toString(2)
+    }
+
+    /** Validates and restores a previously exported JSON backup snapshot. */
+    fun importBackupJson(rawJson: String): Result<String> = runCatching {
+        if (rawJson.isBlank() || rawJson.length > 2_000_000) {
+            error("Invalid backup file.")
+        }
+        val root = JSONObject(rawJson)
+        val schema = root.optInt("schemaVersion", -1)
+        if (schema !in 1..1) {
+            error("Unsupported backup format.")
+        }
+
+        root.optJSONObject("preferences")?.let { p ->
+            p.optString("themeMode").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { AppThemeMode.valueOf(raw) }.getOrNull()?.let { setThemeMode(it) }
+            }
+            p.optString("appFontFamily").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { AppFontFamily.valueOf(raw) }.getOrNull()?.let { setAppFontFamily(it) }
+            }
+            p.optString("arabicScriptFont").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { ArabicScriptFont.valueOf(raw) }.getOrNull()?.let { setArabicScriptFont(it) }
+            }
+            p.optString("arabicLineSpacing").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { ArabicLineSpacing.valueOf(raw) }.getOrNull()?.let { setArabicLineSpacing(it) }
+            }
+            if (p.has("arabicFontSize")) setArabicFontSize(p.optDouble("arabicFontSize", 26.0).toFloat().coerceIn(20f, 40f))
+            if (p.has("translationFontSize")) setTranslationFontSize(p.optDouble("translationFontSize", 15.0).toFloat().coerceIn(13f, 22f))
+            if (p.has("showTransliteration")) setShowTransliteration(p.optBoolean("showTransliteration", true))
+            if (p.has("showTranslation")) setShowTranslation(p.optBoolean("showTranslation", true))
+            if (p.has("hapticFeedback")) setHapticFeedback(p.optBoolean("hapticFeedback", true))
+            if (p.has("keepScreenOn")) setKeepScreenOn(p.optBoolean("keepScreenOn", true))
+            if (p.has("autoTrackReading")) setAutoTrackReading(p.optBoolean("autoTrackReading", true))
+            if (p.has("hijriDayOffset")) setHijriDayOffset(p.optInt("hijriDayOffset", 0))
+            p.optString("selectedReciterId").takeIf { it.isNotBlank() }?.let {
+                setSelectedReciter(QuranReciter.fromId(it))
+            }
+            if (p.has("preferDuaPager")) setPreferDuaPager(p.optBoolean("preferDuaPager", true))
+            if (p.has("preferQuranMushafMode")) setPreferQuranMushafMode(p.optBoolean("preferQuranMushafMode", false))
+            if (p.has("namesGridView")) setNamesGridView(p.optBoolean("namesGridView", true))
+            if (p.has("autoCheckUpdates")) setAutoCheckUpdates(p.optBoolean("autoCheckUpdates", true))
+            if (p.has("wifiOnlyUpdates")) setWifiOnlyUpdates(p.optBoolean("wifiOnlyUpdates", false))
+        }
+
+        root.optJSONObject("reminders")?.let { r ->
+            setMorningReminder(
+                enabled = r.optBoolean("morningEnabled", false),
+                hour = r.optInt("morningHour", 6),
+                minute = r.optInt("morningMinute", 0)
+            )
+            setEveningReminder(
+                enabled = r.optBoolean("eveningEnabled", false),
+                hour = r.optInt("eveningHour", 17),
+                minute = r.optInt("eveningMinute", 30)
+            )
+            setKahfReminder(
+                enabled = r.optBoolean("kahfEnabled", false),
+                hour = r.optInt("kahfHour", 9),
+                minute = r.optInt("kahfMinute", 0)
+            )
+        }
+
+        var restoredBookmarks = 0
+        root.optJSONArray("bookmarkedAyahs")?.let { arr ->
+            val list = mutableListOf<BookmarkedAyah>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sNum = obj.optInt("surahNumber", 0)
+                val aNum = obj.optInt("ayahNumber", 0)
+                if (sNum in 1..114 && aNum >= 1) {
+                    list.add(
+                        BookmarkedAyah(
+                            surahNumber = sNum,
+                            surahName = obj.optString("surahName", "Surah $sNum"),
+                            ayahNumber = aNum,
+                            arabicText = obj.optString("arabicText", ""),
+                            translation = obj.optString("translation", ""),
+                            timestamp = obj.optLong("timestamp", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+            saveBookmarkedAyahs(list)
+            _bookmarkedAyahs.value = list
+            restoredBookmarks = list.size
+        }
+
+        var restoredDuas = 0
+        root.optJSONArray("favoriteDuaIds")?.let { arr ->
+            val set = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i).trim()
+                if (id.isNotEmpty()) set.add(id)
+            }
+            prefs.edit().putStringSet("favorite_duas", set).apply()
+            _favoriteDuaIds.value = set
+            restoredDuas = set.size
+        }
+
+        root.optJSONArray("customTasbihPresets")?.let { arr ->
+            val list = mutableListOf<TasbihPreset>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                val trans = obj.optString("transliteration").trim()
+                if (id.isNotEmpty() && trans.isNotEmpty()) {
+                    list.add(
+                        TasbihPreset(
+                            id = id,
+                            arabicLabel = obj.optString("arabicLabel", ""),
+                            transliteration = trans,
+                            meaning = obj.optString("meaning", ""),
+                            defaultTarget = obj.optInt("defaultTarget", 33).coerceAtLeast(1),
+                            isCustom = true
+                        )
+                    )
+                }
+            }
+            saveCustomTasbihPresets(list)
+            _customTasbihPresets.value = list
+        }
+
+        root.optJSONObject("tasbih")?.let { t ->
+            saveTasbihState(
+                presetId = t.optString("presetId", "subhanallah"),
+                count = t.optInt("count", 0).coerceAtLeast(0),
+                target = t.optInt("target", 33).coerceAtLeast(1),
+                laps = t.optInt("laps", 0).coerceAtLeast(0),
+                total = t.optInt("total", 0).coerceAtLeast(0)
+            )
+        }
+
+        root.optJSONObject("lastReadSurah")?.let { l ->
+            val sNum = l.optInt("surahNumber", 0)
+            val en = l.optString("englishName", "")
+            if (sNum in 1..114 && en.isNotBlank()) {
+                saveLastReadSurah(
+                    LastReadSurah(
+                        surahNumber = sNum,
+                        englishName = en,
+                        arabicName = l.optString("arabicName", ""),
+                        numberOfAyahs = l.optInt("numberOfAyahs", 0),
+                        lastAyah = l.optInt("lastAyah", 1).coerceAtLeast(1),
+                        lastPage = l.optInt("lastPage", 0).coerceAtLeast(0),
+                        totalPages = l.optInt("totalPages", 0).coerceAtLeast(0)
+                    )
+                )
+            }
+        }
+
+        "Restored $restoredBookmarks verses & $restoredDuas saved duas"
     }
 }

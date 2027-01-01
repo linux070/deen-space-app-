@@ -748,5 +748,43 @@ class ExampleRobolectricTest {
         val sampleHash = "a".repeat(64)
         val notesWithHash = "### Verification\n- **SHA-256:** `$sampleHash`"
         assertEquals(sampleHash, com.example.data.update.GitHubUpdateManager.extractSha256FromNotes(notesWithHash))
+
+        // Version code extraction and restarted 0.x guard against legacy 1.17.x releases
+        val notesWithCode = "### Verification\n- **Version Code:** `23`\n- **SHA-256:** `$sampleHash`"
+        assertEquals(23L, com.example.data.update.GitHubUpdateManager.extractVersionCodeFromNotes(notesWithCode))
+        assertFalse(cleaned.contains("Version Code"))
+
+        val legacy117Release = com.example.data.update.GitHubReleaseInfo(
+            tagName = "v1.17.3",
+            versionName = "1.17.3",
+            title = "Deen Space v1.17.3",
+            releaseNotes = "",
+            htmlUrl = "https://github.com/linux070/deen-space-app-/releases/tag/v1.17.3",
+            apkDownloadUrl = "https://github.com/linux070/deen-space-app-/releases/download/v1.17.3/Deen-Space-v1.17.3.apk",
+            apkFileName = "Deen-Space-v1.17.3.apk",
+            apkSizeBytes = 100L,
+            versionCode = null
+        )
+        assertFalse(
+            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
+                release = legacy117Release,
+                currentVersionName = "0.10",
+                currentVersionCode = 22L
+            )
+        )
+        assertTrue(
+            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
+                release = legacy117Release.copy(tagName = "v0.11", versionName = "0.11", versionCode = 23L),
+                currentVersionName = "0.10",
+                currentVersionCode = 22L
+            )
+        )
+        assertFalse(
+            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
+                release = legacy117Release.copy(tagName = "v0.10", versionName = "0.10", versionCode = 22L),
+                currentVersionName = "0.10",
+                currentVersionCode = 22L
+            )
+        )
     }
 }

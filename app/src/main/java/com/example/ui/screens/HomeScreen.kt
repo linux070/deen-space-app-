@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,8 +38,11 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,11 +78,23 @@ import com.example.ui.components.ArabicText
 import com.example.ui.components.ContinueRecitingCard
 import com.example.ui.components.GroupedContainer
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.UpdateTooltipBanner
 import com.example.ui.components.VerseOrnamentDivider
 import com.example.ui.theme.DeenTheme
 import com.example.ui.viewmodel.DeenViewModel
 import com.example.ui.viewmodel.Screen
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private data class HomeReminderItem(
+    val key: String,
+    val badge: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val action: () -> Unit
+)
 
 @Composable
 fun HomeScreen(
@@ -91,8 +109,9 @@ fun HomeScreen(
     val lastReadState by viewModel.lastReadSurah.collectAsState()
     val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsState()
     val hijriOffset by viewModel.hijriDayOffset.collectAsState()
-    val appUpdateState by viewModel.appUpdateState.collectAsState()
-    val dismissedUpdateTag by viewModel.dismissedUpdateTag.collectAsState()
+    val dismissedReminderKey by viewModel.dismissedHomeReminderKey.collectAsState()
+    val duas = viewModel.duas.value
+    val duaCounts by viewModel.duaCounts.collectAsState()
 
     val verse = viewModel.todayVerse
     val isVerseBookmarked = remember(bookmarkedAyahs, verse) {
@@ -104,6 +123,52 @@ fun HomeScreen(
     val hijri = remember(hijriOffset) { IslamicDateHelper.getTodayHijri(dayOffset = hijriOffset) }
     val gregorian = remember(locale) { IslamicDateHelper.getFormattedGregorian(locale) }
     val weekDays = remember { IslamicDateHelper.getCurrentWeek() }
+
+    val homeReminder = remember(duas, duaCounts, dismissedReminderKey) {
+        val cal = Calendar.getInstance()
+        val dayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        val isFriday = cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+
+        val candidate = when {
+            isFriday -> HomeReminderItem(
+                key = "${dayKey}_kahf",
+                badge = "JUMU'AH REMINDER",
+                title = "Recite Surah Al-Kahf",
+                subtitle = "Today is Friday · tap to begin Surah 18",
+                icon = Icons.Outlined.MenuBook,
+                action = { viewModel.openSurah(18, 1) }
+            )
+            hour in 4..11 -> {
+                val morningDuas = duas.filter { it.category.equals("morning", ignoreCase = true) }
+                val done = morningDuas.isNotEmpty() &&
+                    morningDuas.all { (duaCounts[it.id] ?: 0) >= it.repeatTarget.coerceAtLeast(1) }
+                if (!done) HomeReminderItem(
+                    key = "${dayKey}_morning",
+                    badge = "DAILY ADHKAR",
+                    title = "Morning Remembrance",
+                    subtitle = "Start your morning with quiet Adhkar",
+                    icon = Icons.Outlined.WbSunny,
+                    action = { viewModel.openDuaCategory("morning", "Morning") }
+                ) else null
+            }
+            hour in 16..21 -> {
+                val eveningDuas = duas.filter { it.category.equals("evening", ignoreCase = true) }
+                val done = eveningDuas.isNotEmpty() &&
+                    eveningDuas.all { (duaCounts[it.id] ?: 0) >= it.repeatTarget.coerceAtLeast(1) }
+                if (!done) HomeReminderItem(
+                    key = "${dayKey}_evening",
+                    badge = "DAILY ADHKAR",
+                    title = "Evening Remembrance",
+                    subtitle = "Take a calm moment for evening Adhkar",
+                    icon = Icons.Outlined.NightsStay,
+                    action = { viewModel.openDuaCategory("evening", "Evening") }
+                ) else null
+            }
+            else -> null
+        }
+        candidate?.takeIf { it.key != dismissedReminderKey }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -148,26 +213,19 @@ fun HomeScreen(
             }
         }
 
-        // Dismissible in-app update tooltip when a newer GitHub release is available
-        val activeBannerRelease = when (val state = appUpdateState) {
-            is com.example.data.update.AppUpdateState.UpdateAvailable -> state.release
-            is com.example.data.update.AppUpdateState.Downloading -> state.release
-            is com.example.data.update.AppUpdateState.Downloaded -> state.release
-            else -> null
-        }
-        val showUpdateBanner = activeBannerRelease != null && (
-            appUpdateState is com.example.data.update.AppUpdateState.Downloading ||
-                appUpdateState is com.example.data.update.AppUpdateState.Downloaded ||
-                dismissedUpdateTag != activeBannerRelease.tagName
-            )
-        if (showUpdateBanner) {
-            item(key = "home_update_banner") {
-                UpdateTooltipBanner(
-                    updateState = appUpdateState,
-                    dismissedTag = dismissedUpdateTag,
-                    onUpdateNow = { viewModel.openUpdateSheet() },
-                    onLater = { tag -> viewModel.dismissUpdateBanner(tag) }
-                )
+        // Contextual reminder banner (Friday Surah Al-Kahf or Morning/Evening Adhkar)
+        homeReminder?.let { reminder ->
+            item(key = "home_contextual_reminder") {
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    HomeReminderBanner(
+                        item = reminder,
+                        onDismiss = { viewModel.dismissHomeReminderToday(reminder.key) }
+                    )
+                }
             }
         }
 
@@ -710,3 +768,80 @@ private fun VerseOfTheDayCard(
         }
     }
 }
+
+@Composable
+private fun HomeReminderBanner(
+    item: HomeReminderItem,
+    onDismiss: () -> Unit
+) {
+    val colors = DeenTheme.colors
+    GroupedContainer(
+        cornerRadius = 18.dp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .testTag("home_reminder_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = item.action)
+                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.accentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = item.badge,
+                    tint = colors.accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.badge,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = colors.accent,
+                    maxLines = 1
+                )
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("home_reminder_dismiss")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss reminder",
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+

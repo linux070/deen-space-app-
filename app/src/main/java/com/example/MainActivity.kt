@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.example.data.repository.AppThemeMode
+import com.example.notifications.ReminderScheduler
 import com.example.ui.DeenApp
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SplashScreen
@@ -30,6 +32,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialReminderTarget = intent?.getStringExtra(ReminderScheduler.EXTRA_DEEP_LINK_TARGET)
+        if (!initialReminderTarget.isNullOrBlank()) {
+            viewModel.handleReminderDeepLink(initialReminderTarget)
+            intent?.removeExtra(ReminderScheduler.EXTRA_DEEP_LINK_TARGET)
+        }
         enableEdgeToEdge()
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()
@@ -39,7 +46,7 @@ class MainActivity : ComponentActivity() {
             val hasCompletedOnboarding by viewModel.hasCompletedOnboarding.collectAsState()
             val isDark = themeMode == AppThemeMode.DARK
             val view = LocalView.current
-            var showSplash by rememberSaveable { mutableStateOf(true) }
+            var showSplash by rememberSaveable { mutableStateOf(initialReminderTarget.isNullOrBlank()) }
 
             if (!view.isInEditMode) {
                 SideEffect {
@@ -75,6 +82,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = intent.getStringExtra(ReminderScheduler.EXTRA_DEEP_LINK_TARGET)
+        if (!target.isNullOrBlank()) {
+            viewModel.handleReminderDeepLink(target)
+            intent.removeExtra(ReminderScheduler.EXTRA_DEEP_LINK_TARGET)
         }
     }
 }
