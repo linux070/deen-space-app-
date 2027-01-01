@@ -56,12 +56,20 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Prepare locked signing keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore.base64 ]; then
-            echo "ERROR: debug.keystore.base64 is missing. Refusing to generate a mismatched signing key."
-            exit 1
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "Using SIGNING_KEYSTORE_BASE64 secret"
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Using repository debug.keystore.base64"
+            tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          else
+            echo "debug.keystore.base64 omitted during sync; restoring pinned locked keystore"
+            LOCKED_KEYSTORE_BASE64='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'
+            printf '%s' "$LOCKED_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > debug.keystore
           fi
-          tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           EXPECTED_SHA256="56:33:5F:5F:A4:0C:FF:10:CE:7B:D5:F7:7F:0B:77:FF:4C:69:51:9F:BB:98:4D:4B:27:1F:15:6E:8D:58:6C:69"
           ACTUAL_SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -n 1)"
           echo "Locked signing SHA-256: $ACTUAL_SHA256"
@@ -99,7 +107,6 @@ jobs:
           retention-days: 30
 
       - name: Publish Deen Space Release
-        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.meta.outputs.version }}
