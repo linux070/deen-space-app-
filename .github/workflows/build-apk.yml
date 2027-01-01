@@ -55,20 +55,19 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare signing keystore
+      - name: Prepare locked signing keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-          else
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore.base64 ]; then
+            echo "ERROR: debug.keystore.base64 is missing. Refusing to generate a mismatched signing key."
+            exit 1
+          fi
+          tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          EXPECTED_SHA256="56:33:5F:5F:A4:0C:FF:10:CE:7B:D5:F7:7F:0B:77:FF:4C:69:51:9F:BB:98:4D:4B:27:1F:15:6E:8D:58:6C:69"
+          ACTUAL_SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -n 1)"
+          echo "Locked signing SHA-256: $ACTUAL_SHA256"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "ERROR: Signing keystore fingerprint mismatch! Expected $EXPECTED_SHA256, got $ACTUAL_SHA256"
+            exit 1
           fi
 
       - name: Build Deen Space APK
@@ -85,6 +84,10 @@ jobs:
         run: |
           APK_FILE="${{ steps.meta.outputs.apk_name }}"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK_FILE"
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_FILE"
+          fi
           SHA256="$(sha256sum "$APK_FILE" | awk '{print $1}')"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
@@ -104,7 +107,7 @@ jobs:
           body: |
             ## Deen Space v${{ steps.meta.outputs.version }}
 
-            Your calm, distraction-free pocket companion for the Holy Qur'an, Audio Recitation, Daily Adhkar, Duas, Tasbih, 99 Names of Allah, and Hijri Calendar.
+            your calm, distraction-free pocket companion for the Holy Qur'an, Audio Recitation, Daily Adhkar, Duas, Tasbih, 99 Names of Allah, and Hijri Calendar.
 
             ### Download & Install
             1. Download **`${{ steps.meta.outputs.apk_name }}`** from the **Assets** section below.

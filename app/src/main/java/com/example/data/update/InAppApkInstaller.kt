@@ -21,12 +21,19 @@ sealed interface InstallSessionStatus {
     data object Preparing : InstallSessionStatus
     data object AwaitingUserConfirmation : InstallSessionStatus
     data object Succeeded : InstallSessionStatus
-    data class Failed(val message: String, val cancelledByUser: Boolean = false) : InstallSessionStatus
+    data class Failed(
+        val message: String,
+        val cancelledByUser: Boolean = false,
+        val isSigningConflict: Boolean = false
+    ) : InstallSessionStatus
 }
 
 sealed interface ApkValidationResult {
     data class Valid(val versionCode: Long, val versionName: String?) : ApkValidationResult
-    data class Invalid(val reason: String) : ApkValidationResult
+    data class Invalid(
+        val reason: String,
+        val isSigningConflict: Boolean = false
+    ) : ApkValidationResult
 }
 
 /**
@@ -37,6 +44,10 @@ sealed interface ApkValidationResult {
 object InAppApkInstaller {
 
     const val ACTION_INSTALL_RESULT = "com.aistudio.deenspace.qmxztr.ACTION_UPDATE_INSTALL_RESULT"
+    private const val PREFS_NAME = "deen_space_prefs"
+    private const val KEY_RELAUNCH_AFTER_UPDATE = "relaunch_after_in_app_update"
+    private const val KEY_RELAUNCH_REQUESTED_MS = "relaunch_after_in_app_update_ms"
+    private const val RELAUNCH_WINDOW_MS = 15L * 60L * 1000L
 
     private val _status = MutableStateFlow<InstallSessionStatus>(InstallSessionStatus.Idle)
     val status: StateFlow<InstallSessionStatus> = _status.asStateFlow()
@@ -80,7 +91,8 @@ object InAppApkInstaller {
                 archiveSigners.intersect(installedSigners).isEmpty()
             ) {
                 return ApkValidationResult.Invalid(
-                    "This update was signed differently and cannot install over the current copy."
+                    reason = "This update has a different signature from your installed copy. Uninstall the current app first, then install from GitHub.",
+                    isSigningConflict = true
                 )
             }
         }
@@ -99,7 +111,10 @@ object InAppApkInstaller {
             validateApkForUpdate(appContext, apkFile)
         }
         if (validation is ApkValidationResult.Invalid) {
-            _status.value = InstallSessionStatus.Failed(validation.reason)
+            _status.value = InstallSessionStatus.Failed(
+                message = validation.reason,
+                isSigningConflict = validation.isSigningConflict
+            )
             return
         }
 
@@ -155,11 +170,13 @@ object InAppApkInstaller {
                 callbackIntent,
                 flags
             )
+            markPendingRelaunch(context)
             session.commit(pendingIntent.intentSender)
             session.close()
             session = null
             null
         } catch (e: Exception) {
+            clearPendingRelaunch(context)
             runCatching { session?.abandon() }
             runCatching { session?.close() }
             if (sessionId != -1) {
@@ -167,6 +184,37 @@ object InAppApkInstaller {
             }
             e.message?.takeIf { it.isNotBlank() } ?: "Could not start the update installer."
         }
+    }
+
+    internal fun markPendingRelaunch(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_RELAUNCH_AFTER_UPDATE, true)
+            .putLong(KEY_RELAUNCH_REQUESTED_MS, System.currentTimeMillis())
+            .commit()
+    }
+
+    internal fun consumePendingRelaunch(context: Context): Boolean {
+        val prefs = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val shouldRelaunch = prefs.getBoolean(KEY_RELAUNCH_AFTER_UPDATE, false)
+        val requestedAt = prefs.getLong(KEY_RELAUNCH_REQUESTED_MS, 0L)
+        prefs.edit()
+            .remove(KEY_RELAUNCH_AFTER_UPDATE)
+            .remove(KEY_RELAUNCH_REQUESTED_MS)
+            .commit()
+        val withinWindow = requestedAt > 0L && (System.currentTimeMillis() - requestedAt) in 0L..RELAUNCH_WINDOW_MS
+        return shouldRelaunch && withinWindow
+    }
+
+    internal fun clearPendingRelaunch(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RELAUNCH_AFTER_UPDATE)
+            .remove(KEY_RELAUNCH_REQUESTED_MS)
+            .commit()
     }
 
     @Suppress("DEPRECATION")
@@ -271,42 +319,80 @@ class UpdateInstallResultReceiver : BroadcastReceiver() {
             }
 
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                InAppApkInstaller.clearPendingRelaunch(context)
                 InAppApkInstaller.emitStatus(
                     InstallSessionStatus.Failed("Update cancelled.", cancelledByUser = true)
                 )
             }
 
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                InAppApkInstaller.clearPendingRelaunch(context)
                 InAppApkInstaller.emitStatus(
                     InstallSessionStatus.Failed(
-                        "This update conflicts with the installed copy (signing key or older build)."
+                        message = "This update conflicts with your installed copy. Uninstall the current app first, then install from GitHub.",
+                        isSigningConflict = true
                     )
                 )
             }
 
             PackageInstaller.STATUS_FAILURE_INVALID -> {
+                InAppApkInstaller.clearPendingRelaunch(context)
                 InAppApkInstaller.emitStatus(
                     InstallSessionStatus.Failed("The update file is invalid. Please download it again.")
                 )
             }
 
             PackageInstaller.STATUS_FAILURE_STORAGE -> {
+                InAppApkInstaller.clearPendingRelaunch(context)
                 InAppApkInstaller.emitStatus(
                     InstallSessionStatus.Failed("Not enough storage space to install the update.")
                 )
             }
 
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
+                InAppApkInstaller.clearPendingRelaunch(context)
                 InAppApkInstaller.emitStatus(
                     InstallSessionStatus.Failed("This update is not compatible with this device.")
                 )
             }
 
             else -> {
+                InAppApkInstaller.clearPendingRelaunch(context)
                 val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 val message = detail?.takeIf { it.isNotBlank() }
                     ?: "Could not finish installing the update."
                 InAppApkInstaller.emitStatus(InstallSessionStatus.Failed(message))
+            }
+        }
+    }
+}
+
+/**
+ * Fires immediately after Android finishes replacing Deen Space with an updated APK.
+ * Cleans up cached APK files and automatically reopens the app when the update was
+ * triggered from the in-app updater (just like BitChord).
+ */
+class AppUpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+
+        // Clean up temporary downloaded APKs now that the update succeeded.
+        runCatching {
+            File(context.applicationContext.cacheDir, "updates").deleteRecursively()
+        }
+
+        if (InAppApkInstaller.consumePendingRelaunch(context)) {
+            val launchIntent = context.packageManager
+                .getLaunchIntentForPackage(context.packageName)
+                ?.apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    )
+                }
+            if (launchIntent != null) {
+                runCatching { context.startActivity(launchIntent) }
             }
         }
     }

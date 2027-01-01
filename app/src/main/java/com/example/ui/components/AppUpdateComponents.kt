@@ -95,9 +95,17 @@ fun UpdateProgressSheet(
     var awaitingInstallPermission by remember { mutableStateOf(false) }
     var autoLaunchedFilePath by remember { mutableStateOf<String?>(null) }
 
+    val failedInstall = installStatus as? InstallSessionStatus.Failed
+
     val triggerInstall: (java.io.File) -> Unit = { file ->
         coroutineScope.launch {
             InAppApkInstaller.installApk(context, file)
+        }
+    }
+
+    LaunchedEffect(installStatus) {
+        if (installStatus is InstallSessionStatus.Succeeded) {
+            onDismiss()
         }
     }
 
@@ -197,8 +205,14 @@ fun UpdateProgressSheet(
                             is AppUpdateState.Checking -> "checking"
                             is AppUpdateState.UpToDate -> "uptodate"
                             is AppUpdateState.UpdateAvailable -> "available"
-                            is AppUpdateState.Downloading -> "downloading"
-                            is AppUpdateState.Downloaded -> "downloaded"
+                            is AppUpdateState.Downloading -> "updating"
+                            is AppUpdateState.Downloaded -> when {
+                                awaitingInstallPermission -> "allow_install"
+                                failedInstall != null -> {
+                                    if (failedInstall.cancelledByUser) "install_cancelled" else "install_failed"
+                                }
+                                else -> "updating"
+                            }
                             is AppUpdateState.Error -> "error"
                             AppUpdateState.Idle -> "idle"
                         }
@@ -208,6 +222,13 @@ fun UpdateProgressSheet(
                     },
                     label = "update_modal_content"
                 ) { modalState ->
+                    val currentFailedInstall = if (modalState is AppUpdateState.Downloaded) {
+                        installStatus as? InstallSessionStatus.Failed
+                    } else null
+                    val isBackgroundInstalling = modalState is AppUpdateState.Downloaded &&
+                        !awaitingInstallPermission &&
+                        currentFailedInstall == null
+
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -225,9 +246,10 @@ fun UpdateProgressSheet(
                                 is AppUpdateState.Downloading -> "Updating"
                                 is AppUpdateState.Downloaded -> when {
                                     awaitingInstallPermission -> "Allow installs"
-                                    installStatus is InstallSessionStatus.Failed &&
-                                        !(installStatus as InstallSessionStatus.Failed).cancelledByUser -> "Could not install"
-                                    else -> "Ready to install"
+                                    currentFailedInstall != null && currentFailedInstall.isSigningConflict -> "Reinstall needed"
+                                    currentFailedInstall != null && !currentFailedInstall.cancelledByUser -> "Could not install"
+                                    currentFailedInstall != null && currentFailedInstall.cancelledByUser -> "Ready to install"
+                                    else -> "Updating"
                                 }
                                 is AppUpdateState.Error -> "Could not update"
                                 AppUpdateState.Idle -> "Check for updates"
@@ -275,23 +297,40 @@ fun UpdateProgressSheet(
                                 }
 
                                 is AppUpdateState.Downloaded -> {
-                                    val failedInstall = installStatus as? InstallSessionStatus.Failed
-                                    val helper = when {
-                                        awaitingInstallPermission -> "Allow installs from this app to finish."
-                                        failedInstall != null && !failedInstall.cancelledByUser -> failedInstall.message
-                                        else -> null
-                                    }
-                                    if (helper != null) {
-                                        Spacer(modifier = Modifier.height(6.dp))
+                                    if (isBackgroundInstalling) {
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        BlueLoaderBar(
+                                            progress = null,
+                                            barColor = linkBlue
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = helper,
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 13.sp,
-                                                lineHeight = 18.sp
+                                            text = "Installing update...",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Medium
                                             ),
                                             color = colors.textSecondary,
                                             textAlign = TextAlign.Center
                                         )
+                                    } else {
+                                        val helper = when {
+                                            awaitingInstallPermission -> "Allow installs from this app to finish."
+                                            currentFailedInstall != null && !currentFailedInstall.cancelledByUser ->
+                                                currentFailedInstall.message
+                                            else -> null
+                                        }
+                                        if (helper != null) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = helper,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontSize = 13.sp,
+                                                    lineHeight = 18.sp
+                                                ),
+                                                color = colors.textSecondary,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
                                     }
                                 }
 
@@ -365,28 +404,66 @@ fun UpdateProgressSheet(
                             }
 
                             is AppUpdateState.Downloaded -> {
-                                StackedLinkButton(
-                                    text = if (awaitingInstallPermission) "Allow" else "Install Now",
-                                    color = linkBlue,
-                                    fontWeight = FontWeight.SemiBold,
-                                    onClick = {
-                                        if (canInstallPackages(context)) {
-                                            awaitingInstallPermission = false
-                                            triggerInstall(modalState.apkFile)
-                                        } else {
-                                            awaitingInstallPermission = true
-                                            openUnknownAppSourcesSettings(context)
+                                when {
+                                    isBackgroundInstalling -> {
+                                        StackedLinkButton(
+                                            text = "Later",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            onClick = onDismiss
+                                        )
+                                    }
+
+                                    currentFailedInstall?.isSigningConflict == true -> {
+                                        StackedLinkButton(
+                                            text = "Open GitHub",
+                                            color = linkBlue,
+                                            fontWeight = FontWeight.SemiBold,
+                                            onClick = {
+                                                openReleasesPage(context, releasesPageUrl)
+                                            },
+                                            modifier = Modifier.testTag("update_sheet_open_github_button")
+                                        )
+                                        HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
+                                        StackedLinkButton(
+                                            text = "Later",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            onClick = onDismiss
+                                        )
+                                    }
+
+                                    else -> {
+                                        val primaryLabel = when {
+                                            awaitingInstallPermission -> "Allow"
+                                            currentFailedInstall != null && !currentFailedInstall.cancelledByUser -> "Try Again"
+                                            else -> "Install Now"
                                         }
-                                    },
-                                    modifier = Modifier.testTag("update_sheet_save_apk_button")
-                                )
-                                HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
-                                StackedLinkButton(
-                                    text = "Later",
-                                    color = colors.textSecondary,
-                                    fontWeight = FontWeight.Normal,
-                                    onClick = onDismiss
-                                )
+                                        StackedLinkButton(
+                                            text = primaryLabel,
+                                            color = linkBlue,
+                                            fontWeight = FontWeight.SemiBold,
+                                            onClick = {
+                                                if (canInstallPackages(context)) {
+                                                    awaitingInstallPermission = false
+                                                    InAppApkInstaller.resetStatus()
+                                                    triggerInstall(modalState.apkFile)
+                                                } else {
+                                                    awaitingInstallPermission = true
+                                                    openUnknownAppSourcesSettings(context)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("update_sheet_save_apk_button")
+                                        )
+                                        HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
+                                        StackedLinkButton(
+                                            text = "Later",
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Normal,
+                                            onClick = onDismiss
+                                        )
+                                    }
+                                }
                             }
 
                             is AppUpdateState.Downloading -> {
@@ -561,5 +638,16 @@ private fun openUnknownAppSourcesSettings(context: Context) {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "Open Settings to allow app installs", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun openReleasesPage(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "Open GitHub releases in your browser", Toast.LENGTH_LONG).show()
     }
 }

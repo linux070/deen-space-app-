@@ -58,7 +58,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +77,6 @@ import com.example.BuildConfig
 import com.example.audio.QuranReciter
 import com.example.data.repository.AppThemeMode
 import com.example.data.update.AppUpdateState
-import com.example.data.update.GitHubUpdateManager
 import com.example.ui.components.AppTopBar
 import com.example.ui.components.ArabicText
 import com.example.ui.components.CleanSlider
@@ -136,8 +134,6 @@ fun SettingsScreen(
     val reciterStorageBreakdown by viewModel.reciterStorageBreakdown.collectAsState()
     val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
     val wifiOnlyUpdates by viewModel.wifiOnlyUpdates.collectAsState()
-    val latestReleaseNotes by viewModel.latestReleaseNotes.collectAsState()
-    val latestReleaseTag by viewModel.latestReleaseTag.collectAsState()
     val morningEnabled by viewModel.morningReminderEnabled.collectAsState()
     val morningHour by viewModel.morningReminderHour.collectAsState()
     val morningMinute by viewModel.morningReminderMinute.collectAsState()
@@ -985,9 +981,6 @@ fun SettingsScreen(
     }
 
     if (showWhatsNewDialog) {
-        LaunchedEffect(Unit) {
-            viewModel.refreshWhatsNewNotes()
-        }
         val notes = listOf(
             "Audio keeps playing in the background and on your lock screen.",
             "Duas cards now have unique artwork with clutter and counters removed.",
@@ -996,10 +989,6 @@ fun SettingsScreen(
             "Settings moves Reminders under Reading, with Reciter and Offline audio clearer.",
             "Update pop-up and release notes are shorter and simpler to read."
         )
-        val remoteNotes = latestReleaseNotes?.takeIf { it.isNotBlank() }
-        val remoteIsStrictlyNewer = remoteNotes != null &&
-            !latestReleaseTag.isNullOrBlank() &&
-            GitHubUpdateManager.isNewerVersion(latestReleaseTag!!, BuildConfig.VERSION_NAME)
 
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showWhatsNewDialog = false },
@@ -1105,27 +1094,6 @@ fun SettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                            }
-
-                            if (remoteIsStrictlyNewer && remoteNotes != null) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                HairlineDivider()
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Update available · v${GitHubUpdateManager.normalizeVersion(latestReleaseTag!!)}",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = colors.accent
-                                )
-                                Text(
-                                    text = remoteNotes,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 18.sp
-                                    ),
-                                    color = colors.textSecondary
-                                )
                             }
                         }
                     }

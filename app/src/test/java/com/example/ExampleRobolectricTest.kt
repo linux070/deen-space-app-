@@ -764,42 +764,47 @@ class ExampleRobolectricTest {
         val notesWithHash = "### Verification\n- **SHA-256:** `$sampleHash`"
         assertEquals(sampleHash, com.example.data.update.GitHubUpdateManager.extractSha256FromNotes(notesWithHash))
 
-        // Version code extraction and unified 1.17.4 upgrade over both 1.17.3 and 0.11
-        val notesWithCode = "### Verification\n- **Version Code:** `24`\n- **SHA-256:** `$sampleHash`"
-        assertEquals(24L, com.example.data.update.GitHubUpdateManager.extractVersionCodeFromNotes(notesWithCode))
+        // Version code extraction and unified v1.10 (versionCode 25) baseline upgrade & forward checks
+        val notesWithCode = "### Verification\n- **Version Code:** `25`\n- **SHA-256:** `$sampleHash`"
+        assertEquals(25L, com.example.data.update.GitHubUpdateManager.extractVersionCodeFromNotes(notesWithCode))
         assertFalse(cleaned.contains("Version Code"))
 
-        val v1174Release = com.example.data.update.GitHubReleaseInfo(
-            tagName = "v1.17.4",
-            versionName = "1.17.4",
-            title = "Deen Space v1.17.4",
+        val v110Release = com.example.data.update.GitHubReleaseInfo(
+            tagName = "v1.10",
+            versionName = "1.10",
+            title = "Deen Space v1.10",
             releaseNotes = "",
-            htmlUrl = "https://github.com/linux070/deen-space-app-/releases/tag/v1.17.4",
-            apkDownloadUrl = "https://github.com/linux070/deen-space-app-/releases/download/v1.17.4/Deen-Space-v1.17.4.apk",
-            apkFileName = "Deen-Space-v1.17.4.apk",
+            htmlUrl = "https://github.com/linux070/deen-space-app-/releases/tag/v1.10",
+            apkDownloadUrl = "https://github.com/linux070/deen-space-app-/releases/download/v1.10/Deen-Space-v1.10.apk",
+            apkFileName = "Deen-Space-v1.10.apk",
             apkSizeBytes = 100L,
-            versionCode = 24L
+            versionCode = 25L
         )
         assertTrue(
             com.example.data.update.GitHubUpdateManager.isReleaseNewer(
-                release = v1174Release,
-                currentVersionName = "0.11",
-                currentVersionCode = 23L
-            )
-        )
-        assertTrue(
-            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
-                release = v1174Release.copy(versionCode = null),
-                currentVersionName = "1.17.3",
-                currentVersionCode = 21L
-            )
-        )
-        assertFalse(
-            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
-                release = v1174Release,
+                release = v110Release,
                 currentVersionName = "1.17.4",
                 currentVersionCode = 24L
             )
         )
+        assertFalse(
+            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
+                release = v110Release,
+                currentVersionName = "1.10",
+                currentVersionCode = 25L
+            )
+        )
+        assertTrue(
+            com.example.data.update.GitHubUpdateManager.isReleaseNewer(
+                release = v110Release.copy(tagName = "v1.10.1", versionName = "1.10.1", versionCode = 26L),
+                currentVersionName = "1.10",
+                currentVersionCode = 25L
+            )
+        )
+
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        com.example.data.update.InAppApkInstaller.markPendingRelaunch(appContext)
+        assertTrue(com.example.data.update.InAppApkInstaller.consumePendingRelaunch(appContext))
+        assertFalse(com.example.data.update.InAppApkInstaller.consumePendingRelaunch(appContext))
     }
 }
