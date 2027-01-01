@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TouchApp
@@ -98,8 +96,8 @@ fun DeenApp(
         ),
         TabItem(
             "Qur'an",
-            Icons.AutoMirrored.Filled.MenuBook,
-            Icons.AutoMirrored.Outlined.MenuBook,
+            selectedDrawableRes = R.drawable.ic_quran_rehal_filled,
+            unselectedDrawableRes = R.drawable.ic_quran_rehal_outlined,
             screen = Screen.Quran,
             testTag = "nav_quran"
         ),

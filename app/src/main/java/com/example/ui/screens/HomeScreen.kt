@@ -5,6 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -21,9 +25,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,35 +44,52 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.model.BookmarkedAyah
 import com.example.data.model.DailyVerse
@@ -110,6 +134,9 @@ fun HomeScreen(
     val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsState()
     val hijriOffset by viewModel.hijriDayOffset.collectAsState()
     val dismissedReminderKey by viewModel.dismissedHomeReminderKey.collectAsState()
+    val fridayKahfDismissed by viewModel.fridayKahfDismissedForSession.collectAsState()
+    val kahfReadDateKey by viewModel.kahfReadDateKey.collectAsState()
+    val kahfDismissedDateKey by viewModel.kahfDismissedDateKey.collectAsState()
     val duas = viewModel.duas.value
     val duaCounts by viewModel.duaCounts.collectAsState()
 
@@ -124,21 +151,20 @@ fun HomeScreen(
     val gregorian = remember(locale) { IslamicDateHelper.getFormattedGregorian(locale) }
     val weekDays = remember { IslamicDateHelper.getCurrentWeek() }
 
-    val homeReminder = remember(duas, duaCounts, dismissedReminderKey) {
+    val todayKey = remember { SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) }
+    val isFridayToday = remember { Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY }
+    val shouldShowFridayModal = isFridayToday &&
+        !fridayKahfDismissed &&
+        kahfReadDateKey != todayKey &&
+        kahfDismissedDateKey != todayKey
+
+    val homeReminder = remember(duas, duaCounts, dismissedReminderKey, isFridayToday) {
         val cal = Calendar.getInstance()
         val dayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-        val isFriday = cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
         val hour = cal.get(Calendar.HOUR_OF_DAY)
 
         val candidate = when {
-            isFriday -> HomeReminderItem(
-                key = "${dayKey}_kahf",
-                badge = "JUMU'AH REMINDER",
-                title = "Recite Surah Al-Kahf",
-                subtitle = "Today is Friday · tap to begin Surah 18",
-                icon = Icons.Outlined.MenuBook,
-                action = { viewModel.openSurah(18, 1) }
-            )
+            isFridayToday -> null
             hour in 4..11 -> {
                 val morningDuas = duas.filter { it.category.equals("morning", ignoreCase = true) }
                 val done = morningDuas.isNotEmpty() &&
@@ -294,6 +320,16 @@ fun HomeScreen(
             )
         }
     }
+
+    if (shouldShowFridayModal) {
+        FridayKahfReminderModal(
+            onLater = { viewModel.dismissFridayKahfModal() },
+            onReadNow = {
+                viewModel.markKahfOpenedToday()
+                viewModel.openSurah(18, 1)
+            }
+        )
+    }
 }
 
 @Composable
@@ -362,7 +398,14 @@ private fun IslamicCalendarCard(
             .clickable(onClick = onClick)
             .testTag("islamic_calendar_card")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            CalendarWatermarkBackground(
+                accent = colors.accent,
+                isDark = colors.isDark,
+                isSepia = colors.isSepia,
+                modifier = Modifier.matchParentSize()
+            )
+            Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -462,7 +505,172 @@ private fun IslamicCalendarCard(
                 }
             }
         }
+        }
     }
+}
+
+@Composable
+private fun CalendarWatermarkBackground(
+    accent: Color,
+    isDark: Boolean,
+    isSepia: Boolean,
+    modifier: Modifier = Modifier
+) {
+    // Per-theme optical contrast so the emblem reads softly in Dark and stays crisp in Light & Sepia.
+    val glowCenterAlpha = when {
+        isDark -> 0.15f
+        isSepia -> 0.18f
+        else -> 0.16f
+    }
+    val glowMidAlpha = when {
+        isDark -> 0.055f
+        isSepia -> 0.065f
+        else -> 0.055f
+    }
+    val ringInnerAlpha = when {
+        isDark -> 0.14f
+        isSepia -> 0.24f
+        else -> 0.22f
+    }
+    val ringOuterAlpha = when {
+        isDark -> 0.08f
+        isSepia -> 0.13f
+        else -> 0.12f
+    }
+    val crescentFillTopAlpha = when {
+        isDark -> 0.18f
+        isSepia -> 0.30f
+        else -> 0.28f
+    }
+    val crescentFillBottomAlpha = when {
+        isDark -> 0.07f
+        isSepia -> 0.13f
+        else -> 0.11f
+    }
+    val crescentStrokeAlpha = when {
+        isDark -> 0.26f
+        isSepia -> 0.40f
+        else -> 0.38f
+    }
+    val starAlpha = when {
+        isDark -> 0.30f
+        isSepia -> 0.45f
+        else -> 0.42f
+    }
+
+    Box(
+        modifier = modifier.drawWithCache {
+            val anchor = Offset(x = size.width * 0.845f, y = size.height * 0.34f)
+            val baseRadius = (size.height * 0.145f).coerceIn(22.dp.toPx(), 32.dp.toPx())
+            val glowRadius = size.width * 0.56f
+
+            val glowBrush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to accent.copy(alpha = glowCenterAlpha),
+                    0.45f to accent.copy(alpha = glowMidAlpha),
+                    1f to Color.Transparent
+                ),
+                center = anchor,
+                radius = glowRadius
+            )
+
+            val crescentBrush = Brush.linearGradient(
+                colors = listOf(
+                    accent.copy(alpha = crescentFillTopAlpha),
+                    accent.copy(alpha = crescentFillBottomAlpha)
+                ),
+                start = Offset(anchor.x - baseRadius, anchor.y - baseRadius),
+                end = Offset(anchor.x + baseRadius * 0.45f, anchor.y + baseRadius)
+            )
+
+            val moonRect = Rect(
+                left = anchor.x - baseRadius,
+                top = anchor.y - baseRadius,
+                right = anchor.x + baseRadius,
+                bottom = anchor.y + baseRadius
+            )
+            val crescentPath = Path().apply {
+                arcTo(
+                    rect = moonRect,
+                    startAngleDegrees = 68f,
+                    sweepAngleDegrees = 224f,
+                    forceMoveTo = false
+                )
+                cubicTo(
+                    anchor.x - baseRadius * 0.765f, anchor.y - baseRadius * 0.58f,
+                    anchor.x - baseRadius * 0.765f, anchor.y + baseRadius * 0.58f,
+                    anchor.x + baseRadius * 0.375f, anchor.y + baseRadius * 0.927f
+                )
+                close()
+            }
+
+            val starCenter = Offset(anchor.x + baseRadius * 0.30f, anchor.y - baseRadius * 0.24f)
+            val starR = baseRadius * 0.24f
+            val starInner = starR * 0.30f
+            val starPath = Path().apply {
+                moveTo(starCenter.x, starCenter.y - starR)
+                lineTo(starCenter.x + starInner, starCenter.y - starInner)
+                lineTo(starCenter.x + starR, starCenter.y)
+                lineTo(starCenter.x + starInner, starCenter.y + starInner)
+                lineTo(starCenter.x, starCenter.y + starR)
+                lineTo(starCenter.x - starInner, starCenter.y + starInner)
+                lineTo(starCenter.x - starR, starCenter.y)
+                lineTo(starCenter.x - starInner, starCenter.y - starInner)
+                close()
+            }
+
+            val sparkleCenter = Offset(anchor.x + baseRadius * 0.68f, anchor.y - baseRadius * 0.54f)
+            val sparkleRadius = 1.6.dp.toPx()
+            val innerRingStroke = Stroke(width = 0.9.dp.toPx())
+            val outerRingStroke = Stroke(width = 0.75.dp.toPx())
+            val crescentStroke = Stroke(
+                width = 1.05.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+
+            onDrawBehind {
+                // Soft ambient radial glow anchored behind the moon
+                drawCircle(
+                    brush = glowBrush,
+                    radius = glowRadius,
+                    center = anchor
+                )
+
+                // Concentric lunar orbital rings
+                drawCircle(
+                    color = accent.copy(alpha = ringInnerAlpha),
+                    radius = baseRadius * 1.44f,
+                    center = anchor,
+                    style = innerRingStroke
+                )
+                drawCircle(
+                    color = accent.copy(alpha = ringOuterAlpha),
+                    radius = baseRadius * 1.96f,
+                    center = anchor,
+                    style = outerRingStroke
+                )
+
+                // Tilted sculpted waxing crescent cradling upward toward the star
+                rotate(degrees = -22f, pivot = anchor) {
+                    drawPath(path = crescentPath, brush = crescentBrush)
+                    drawPath(
+                        path = crescentPath,
+                        color = accent.copy(alpha = crescentStrokeAlpha),
+                        style = crescentStroke
+                    )
+                }
+
+                // Four-point companion star & delicate sparkle dot
+                drawPath(path = starPath, color = accent.copy(alpha = starAlpha))
+                drawCircle(
+                    color = accent.copy(alpha = starAlpha * 0.7f),
+                    radius = sparkleRadius,
+                    center = sparkleCenter
+                )
+            }
+        }
+    )
 }
 
 @Composable
@@ -506,7 +714,7 @@ private fun ExploreCard(
                 )
                 ExploreTile(
                     line1 = "Daily",
-                    line2 = "Guidance",
+                    line2 = "Habits",
                     icon = Icons.Outlined.WbTwilight,
                     onClick = onDailyGuidance,
                     testTag = "explore_daily_guidance",
@@ -560,17 +768,18 @@ private fun ExploreTile(
                 .background(colors.tonalFill),
             contentAlignment = Alignment.Center
         ) {
+            val tileDescription = if (line2.isBlank()) line1 else "$line1 $line2"
             if (drawableRes != null) {
                 Icon(
                     painter = painterResource(id = drawableRes),
-                    contentDescription = "$line1 $line2",
+                    contentDescription = tileDescription,
                     tint = colors.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             } else if (icon != null) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = "$line1 $line2",
+                    contentDescription = tileDescription,
                     tint = colors.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
@@ -587,16 +796,18 @@ private fun ExploreTile(
             textAlign = TextAlign.Center,
             maxLines = 1
         )
-        Text(
-            text = line2,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Medium,
-                lineHeight = 14.sp
-            ),
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 1
-        )
+        if (line2.isNotBlank()) {
+            Text(
+                text = line2,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 14.sp
+                ),
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -629,10 +840,10 @@ private fun VerseOfTheDayCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MenuBook,
+                            painter = painterResource(id = R.drawable.ic_quran_rehal_outlined),
                             contentDescription = null,
                             tint = colors.accent,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -840,6 +1051,188 @@ private fun HomeReminderBanner(
                     tint = colors.textTertiary,
                     modifier = Modifier.size(18.dp)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Centered iOS-inspired Friday Surah Al-Kahf alert modal matching the app-update pop-up style.
+ * Appears on every app launch on Friday with no X cancel icon.
+ */
+@Composable
+private fun FridayKahfReminderModal(
+    onLater: () -> Unit,
+    onReadNow: () -> Unit
+) {
+    val colors = DeenTheme.colors
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val scale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.90f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "kahf_modal_scale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "kahf_modal_alpha"
+    )
+
+    val dividerColor = colors.hairline.copy(alpha = if (colors.isDark) 0.75f else 0.85f)
+    val borderColor = if (colors.isDark) {
+        Color.White.copy(alpha = 0.11f)
+    } else {
+        colors.hairline.copy(alpha = 0.65f)
+    }
+    val topSheenColor = if (colors.isDark) {
+        Color.White.copy(alpha = 0.045f)
+    } else {
+        Color.White.copy(alpha = if (colors.isSepia) 0.25f else 0.65f)
+    }
+
+    Dialog(
+        onDismissRequest = onLater,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = true,
+            dismissOnBackPress = true
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = colors.card,
+                border = BorderStroke(0.6.dp, borderColor),
+                shadowElevation = if (colors.isDark) 0.dp else 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 310.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                    }
+                    .testTag("friday_kahf_modal")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(topSheenColor, Color.Transparent),
+                                startY = 0f,
+                                endY = 240f
+                            )
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 26.dp, bottom = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(colors.accentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_quran_rehal_outlined),
+                                contentDescription = "Surah Al-Kahf",
+                                tint = colors.accent,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Recite Surah Al-Kahf",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.2).sp
+                            ),
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Today is Friday. Don't forget to recite Surah Al-Kahf.",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            ),
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clickable(role = Role.Button, onClick = onLater)
+                                .testTag("friday_kahf_later_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Later",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                color = colors.textSecondary
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(0.6.dp)
+                                .fillMaxHeight()
+                                .background(dividerColor)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clickable(role = Role.Button, onClick = onReadNow)
+                                .testTag("friday_kahf_read_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Read Now",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = colors.accent
+                            )
+                        }
+                    }
+                }
             }
         }
     }

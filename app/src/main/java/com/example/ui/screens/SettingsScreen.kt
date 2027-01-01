@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -42,15 +44,21 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +109,7 @@ import com.example.ui.viewmodel.DeenViewModel
 import com.example.ui.viewmodel.Screen
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: DeenViewModel,
@@ -125,10 +134,10 @@ fun SettingsScreen(
     val downloadedSurahs by viewModel.downloadedSurahs.collectAsState()
     val offlineAudioBytes by viewModel.offlineAudioBytes.collectAsState()
     val reciterStorageBreakdown by viewModel.reciterStorageBreakdown.collectAsState()
-    val hapticFeedback by viewModel.hapticFeedback.collectAsState()
     val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
     val wifiOnlyUpdates by viewModel.wifiOnlyUpdates.collectAsState()
     val latestReleaseNotes by viewModel.latestReleaseNotes.collectAsState()
+    val latestReleaseTag by viewModel.latestReleaseTag.collectAsState()
     val morningEnabled by viewModel.morningReminderEnabled.collectAsState()
     val morningHour by viewModel.morningReminderHour.collectAsState()
     val morningMinute by viewModel.morningReminderMinute.collectAsState()
@@ -142,6 +151,8 @@ fun SettingsScreen(
 
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearAudioDialog by remember { mutableStateOf(false) }
+    var showAudioSheet by remember { mutableStateOf(false) }
+    var showUpdatePrefsSheet by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var pendingClearReciter by remember { mutableStateOf<com.example.audio.ReciterStorageInfo?>(null) }
     var pendingReminderAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -243,7 +254,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .testTag("settings_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Appearance: Theme segmented switch + compact Telegram-style Font dropdown
             item {
@@ -474,16 +485,6 @@ fun SettingsScreen(
 
                         HairlineDivider(startIndent = 16.dp)
 
-                        SettingToggleRow(
-                            title = "Haptic feedback",
-                            subtitle = "Gentle vibration on Tasbih and counter taps",
-                            checked = hapticFeedback,
-                            onCheckedChange = { viewModel.setHapticFeedback(it) },
-                            testTag = "settings_haptic_switch"
-                        )
-
-                        HairlineDivider(startIndent = 16.dp)
-
                         NativeListRow(
                             title = "Reset reading defaults",
                             subtitle = "Restore font sizes, script & display toggles",
@@ -497,113 +498,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Audio & Offline reciter settings
-            item {
-                Column {
-                    SectionHeader(text = "Audio & Offline")
-                    GroupedContainer {
-                        CompactDropdownRow(
-                            label = "Reciter",
-                            selectedText = selectedReciter.displayName,
-                            options = QuranReciter.entries.map { reciter ->
-                                CompactDropdownOption(
-                                    value = reciter,
-                                    title = reciter.displayName,
-                                    subtitle = reciter.styleLabel,
-                                    testTag = "settings_reciter_option_${reciter.id}"
-                                )
-                            },
-                            selectedValue = selectedReciter,
-                            onSelect = { reciter -> viewModel.setSelectedReciter(reciter) },
-                            contentDescription = "Select reciter",
-                            menuWidth = 268.dp,
-                            triggerTestTag = "settings_reciter_trigger",
-                            menuTestTag = "settings_reciter_menu"
-                        )
-
-                        HairlineDivider(startIndent = 16.dp)
-
-                        NativeListRow(
-                            title = "Offline Qur'an audio",
-                            subtitle = "${downloadedSurahs.size} of 114 Surahs saved · ${formatOfflineSize(offlineAudioBytes)}",
-                            leadingIcon = Icons.Outlined.Headphones,
-                            leadingTint = colors.accent,
-                            onClick = { viewModel.openQuranRecitation() },
-                            testTag = "settings_player_row"
-                        )
-
-                        reciterStorageBreakdown.forEach { info ->
-                            HairlineDivider(startIndent = 62.dp)
-                            val subtitleText = if (info.savedSurahs > 0) {
-                                "${info.savedSurahs} Surahs · ${formatOfflineSize(info.bytes)}"
-                            } else {
-                                "Saved verses · ${formatOfflineSize(info.bytes)}"
-                            }
-                            NativeListRow(
-                                title = info.reciter.displayName,
-                                subtitle = subtitleText,
-                                leadingIcon = Icons.Outlined.DeleteOutline,
-                                leadingTint = colors.textSecondary,
-                                trailingText = "Clear",
-                                showChevron = false,
-                                onClick = { pendingClearReciter = info },
-                                testTag = "settings_clear_reciter_${info.reciter.id}"
-                            )
-                        }
-
-                        if (offlineAudioBytes > 0L) {
-                            HairlineDivider(startIndent = 62.dp)
-                            NativeListRow(
-                                title = if (reciterStorageBreakdown.size > 1) "Clear all offline audio" else "Clear offline audio",
-                                subtitle = "Free ${formatOfflineSize(offlineAudioBytes)} of downloaded audio",
-                                leadingIcon = Icons.Outlined.DeleteOutline,
-                                leadingTint = colors.destructive,
-                                showChevron = false,
-                                onClick = { showClearAudioDialog = true },
-                                testTag = "settings_clear_audio_row"
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Library / Saved tucked cleanly below Audio & Offline
-            item {
-                Column {
-                    SectionHeader(text = "Library")
-                    GroupedContainer {
-                        NativeListRow(
-                            title = "Calendar",
-                            subtitle = "Full Hijri & Gregorian month view",
-                            leadingIcon = Icons.Outlined.CalendarMonth,
-                            leadingTint = colors.accent,
-                            onClick = { viewModel.navigateTo(Screen.IslamicCalendar) },
-                            testTag = "settings_calendar_row"
-                        )
-                        HairlineDivider(startIndent = 62.dp)
-                        HijriOffsetStepperRow(
-                            offset = hijriDayOffset,
-                            onOffsetChange = { viewModel.setHijriDayOffset(it) }
-                        )
-                        HairlineDivider(startIndent = 62.dp)
-                        NativeListRow(
-                            title = "Saved",
-                            subtitle = if (savedCount == 0) {
-                                "Bookmarks and saved duas"
-                            } else {
-                                "${bookmarkedAyahs.size} verses · ${favoriteDuaIds.size} duas"
-                            },
-                            leadingIcon = Icons.Outlined.BookmarkBorder,
-                            leadingTint = colors.accent,
-                            trailingText = if (savedCount > 0) "$savedCount" else null,
-                            onClick = { viewModel.navigateTo(Screen.Bookmarks) },
-                            testTag = "settings_saved_row"
-                        )
-                    }
-                }
-            }
-
-            // Local Daily & Friday Reminders
+            // Local Daily & Friday Reminders (immediately after Reading)
             item {
                 Column {
                     SectionHeader(text = "Reminders")
@@ -680,6 +575,81 @@ fun SettingsScreen(
                 }
             }
 
+            // Audio & Offline: explicit Reciter selector + Offline audio management row
+            item {
+                Column {
+                    SectionHeader(text = "Audio & Offline")
+                    GroupedContainer {
+                        CompactDropdownRow(
+                            label = "Reciter",
+                            selectedText = selectedReciter.displayName,
+                            options = QuranReciter.entries.map { reciter ->
+                                CompactDropdownOption(
+                                    value = reciter,
+                                    title = reciter.displayName,
+                                    subtitle = reciter.styleLabel,
+                                    testTag = "settings_reciter_option_${reciter.id}"
+                                )
+                            },
+                            selectedValue = selectedReciter,
+                            onSelect = { reciter -> viewModel.setSelectedReciter(reciter) },
+                            contentDescription = "Select reciter",
+                            menuWidth = 268.dp,
+                            triggerTestTag = "settings_reciter_trigger",
+                            menuTestTag = "settings_reciter_menu"
+                        )
+
+                        HairlineDivider(startIndent = 16.dp)
+
+                        NativeListRow(
+                            title = "Offline audio",
+                            subtitle = "${downloadedSurahs.size}/114 Surahs saved · ${formatOfflineSize(offlineAudioBytes)}",
+                            leadingIcon = Icons.Outlined.Headphones,
+                            leadingTint = colors.accent,
+                            trailingText = "Manage",
+                            onClick = { showAudioSheet = true },
+                            testTag = "settings_audio_compact_row"
+                        )
+                    }
+                }
+            }
+
+            // Library / Saved tucked cleanly below Audio & Offline
+            item {
+                Column {
+                    SectionHeader(text = "Library")
+                    GroupedContainer {
+                        NativeListRow(
+                            title = "Calendar",
+                            subtitle = "Full Hijri & Gregorian month view",
+                            leadingIcon = Icons.Outlined.CalendarMonth,
+                            leadingTint = colors.accent,
+                            onClick = { viewModel.navigateTo(Screen.IslamicCalendar) },
+                            testTag = "settings_calendar_row"
+                        )
+                        HairlineDivider(startIndent = 62.dp)
+                        HijriOffsetStepperRow(
+                            offset = hijriDayOffset,
+                            onOffsetChange = { viewModel.setHijriDayOffset(it) }
+                        )
+                        HairlineDivider(startIndent = 62.dp)
+                        NativeListRow(
+                            title = "Saved",
+                            subtitle = if (savedCount == 0) {
+                                "Bookmarks and saved duas"
+                            } else {
+                                "${bookmarkedAyahs.size} verses · ${favoriteDuaIds.size} duas"
+                            },
+                            leadingIcon = Icons.Outlined.BookmarkBorder,
+                            leadingTint = colors.accent,
+                            trailingText = if (savedCount > 0) "$savedCount" else null,
+                            onClick = { viewModel.navigateTo(Screen.Bookmarks) },
+                            testTag = "settings_saved_row"
+                        )
+                    }
+                }
+            }
+
             // Local Backup & Restore via Android Storage Access Framework
             item {
                 Column {
@@ -706,10 +676,27 @@ fun SettingsScreen(
                 }
             }
 
-            // Minimal About & Updates section
+            // Minimal About section: strictly Version, Update, and What's New
             item {
                 Column {
-                    SectionHeader(text = "About")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeader(text = "About")
+                        IconButton(
+                            onClick = { showUpdatePrefsSheet = true },
+                            modifier = Modifier.testTag("settings_update_prefs_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = "Update preferences",
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     GroupedContainer {
                         Row(
                             modifier = Modifier
@@ -736,29 +723,9 @@ fun SettingsScreen(
 
                         HairlineDivider(startIndent = 16.dp)
 
-                        SettingToggleRow(
-                            title = "Auto-check for updates",
-                            subtitle = "Check quietly when opening the app",
-                            checked = autoCheckUpdates,
-                            onCheckedChange = { viewModel.setAutoCheckUpdates(it) },
-                            testTag = "settings_auto_update_switch"
-                        )
-
-                        HairlineDivider(startIndent = 16.dp)
-
-                        SettingToggleRow(
-                            title = "Wi-Fi only downloads",
-                            subtitle = "Avoid downloading updates on mobile data",
-                            checked = wifiOnlyUpdates,
-                            onCheckedChange = { viewModel.setWifiOnlyUpdates(it) },
-                            testTag = "settings_wifi_only_update_switch"
-                        )
-
-                        HairlineDivider(startIndent = 16.dp)
-
                         NativeListRow(
                             title = "What's New",
-                            subtitle = "Highlights from the latest release",
+                            subtitle = "Release notes for v${BuildConfig.VERSION_NAME} & latest",
                             leadingIcon = Icons.Outlined.NewReleases,
                             leadingTint = colors.accent,
                             onClick = { showWhatsNewDialog = true },
@@ -901,35 +868,270 @@ fun SettingsScreen(
         )
     }
 
-    if (showWhatsNewDialog) {
-        val defaultNotes = """
-            • Morning & Evening Adhkar cards on the Duas page with live progress
-            • Friday Surah Al-Kahf & daily Adhkar reminders (banner + notifications)
-            • Layered geometric Tasbih dial with step-by-step gold bead dots
-            • 99 Names 2-column card grid with Grid / List toggle
-            • Haptic toggle, auto-update & Wi-Fi-only switches, and backup/restore
-        """.trimIndent()
-        AlertDialog(
-            onDismissRequest = { showWhatsNewDialog = false },
+    if (showAudioSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAudioSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = colors.card,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            title = { Text("What's New · ${BuildConfig.VERSION_NAME}") },
-            text = {
+            contentColor = colors.textPrimary,
+            tonalElevation = 0.dp,
+            modifier = Modifier.testTag("settings_audio_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Text(
-                    text = latestReleaseNotes?.takeIf { it.isNotBlank() } ?: defaultNotes,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
+                    text = "Audio & Offline",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showWhatsNewDialog = false },
-                    modifier = Modifier.testTag("settings_whats_new_close")
-                ) {
-                    Text("Done", color = colors.accent, fontWeight = FontWeight.SemiBold)
+
+                GroupedContainer {
+                    NativeListRow(
+                        title = "Offline Qur'an audio",
+                        subtitle = "${downloadedSurahs.size} of 114 Surahs saved · ${formatOfflineSize(offlineAudioBytes)}",
+                        leadingIcon = Icons.Outlined.Headphones,
+                        leadingTint = colors.accent,
+                        onClick = {
+                            showAudioSheet = false
+                            viewModel.openQuranRecitation()
+                        },
+                        testTag = "settings_player_row"
+                    )
+
+                    reciterStorageBreakdown.forEach { info ->
+                        HairlineDivider(startIndent = 62.dp)
+                        val subtitleText = if (info.savedSurahs > 0) {
+                            "${info.savedSurahs} Surahs · ${formatOfflineSize(info.bytes)}"
+                        } else {
+                            "Saved verses · ${formatOfflineSize(info.bytes)}"
+                        }
+                        NativeListRow(
+                            title = info.reciter.displayName,
+                            subtitle = subtitleText,
+                            leadingIcon = Icons.Outlined.DeleteOutline,
+                            leadingTint = colors.textSecondary,
+                            trailingText = "Clear",
+                            showChevron = false,
+                            onClick = { pendingClearReciter = info },
+                            testTag = "settings_clear_reciter_${info.reciter.id}"
+                        )
+                    }
+
+                    if (offlineAudioBytes > 0L) {
+                        HairlineDivider(startIndent = 62.dp)
+                        NativeListRow(
+                            title = if (reciterStorageBreakdown.size > 1) "Clear all offline audio" else "Clear offline audio",
+                            subtitle = "Free ${formatOfflineSize(offlineAudioBytes)} of downloaded audio",
+                            leadingIcon = Icons.Outlined.DeleteOutline,
+                            leadingTint = colors.destructive,
+                            showChevron = false,
+                            onClick = { showClearAudioDialog = true },
+                            testTag = "settings_clear_audio_row"
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    if (showUpdatePrefsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showUpdatePrefsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = colors.card,
+            contentColor = colors.textPrimary,
+            tonalElevation = 0.dp,
+            modifier = Modifier.testTag("settings_update_prefs_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Update preferences",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
+                )
+                GroupedContainer {
+                    SettingToggleRow(
+                        title = "Auto-check for updates",
+                        subtitle = "Check quietly when opening the app",
+                        checked = autoCheckUpdates,
+                        onCheckedChange = { viewModel.setAutoCheckUpdates(it) },
+                        testTag = "settings_auto_update_switch"
+                    )
+                    HairlineDivider(startIndent = 16.dp)
+                    SettingToggleRow(
+                        title = "Wi-Fi only downloads",
+                        subtitle = "Avoid downloading updates on mobile data",
+                        checked = wifiOnlyUpdates,
+                        onCheckedChange = { viewModel.setWifiOnlyUpdates(it) },
+                        testTag = "settings_wifi_only_update_switch"
+                    )
+                }
+            }
+        }
+    }
+
+    if (showWhatsNewDialog) {
+        LaunchedEffect(Unit) {
+            viewModel.refreshWhatsNewNotes()
+        }
+        val notes = listOf(
+            "Audio keeps playing in the background and on your lock screen.",
+            "Duas cards now have unique artwork with clutter and counters removed.",
+            "Tasbih pauses on Completed, with haptics moved to the top menu.",
+            "Friday Surah Al-Kahf reminders arrive automatically as phone notifications.",
+            "Settings moves Reminders under Reading, with Reciter and Offline audio clearer.",
+            "Update pop-up and release notes are shorter and simpler to read."
         )
+        val remoteNotes = latestReleaseNotes?.takeIf { it.isNotBlank() }
+        val remoteIsStrictlyNewer = remoteNotes != null &&
+            !latestReleaseTag.isNullOrBlank() &&
+            GitHubUpdateManager.isNewerVersion(latestReleaseTag!!, BuildConfig.VERSION_NAME)
+
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showWhatsNewDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.card,
+                    border = BorderStroke(
+                        0.6.dp,
+                        if (colors.isDark) Color.White.copy(alpha = 0.10f) else colors.hairline.copy(alpha = 0.7f)
+                    ),
+                    shadowElevation = if (colors.isDark) 0.dp else 16.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_whats_new_dialog")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "What's New",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 17.5.sp
+                                    ),
+                                    color = colors.textPrimary
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.accentSoft
+                                ) {
+                                    Text(
+                                        text = "v${BuildConfig.VERSION_NAME}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = colors.accent,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { showWhatsNewDialog = false },
+                                modifier = Modifier.testTag("settings_whats_new_close")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 10.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            notes.forEach { line ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 7.dp)
+                                            .size(4.5.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                    )
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 19.sp
+                                        ),
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            if (remoteIsStrictlyNewer && remoteNotes != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                HairlineDivider()
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Update available · v${GitHubUpdateManager.normalizeVersion(latestReleaseTag!!)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = colors.accent
+                                )
+                                Text(
+                                    text = remoteNotes,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp
+                                    ),
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

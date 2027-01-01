@@ -3,40 +3,36 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Left raised cupped palm in supplication (Du'a) -->
+    <!-- Left raised cupped hand in supplication (Du'a) -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M11.2,17.2 L11.2,8.4 C11.2,7.3 10.3,6.5 9.3,6.5 C8.5,6.5 7.9,7.1 7.8,7.9 L7.3,12.2 L5.9,10.3 C5.3,9.5 4.2,9.4 3.5,10 C2.8,10.6 2.7,11.6 3.2,12.4 L6.4,17.5 C7.2,18.7 8.4,19.4 9.8,19.4 L11.2,19.4 Z"
+        android:pathData="M10.9,16.2 L10.9,6.8 C10.9,5.6 10.0,4.8 9.0,5.0 C8.1,5.2 7.5,6.0 7.3,7.0 L6.8,10.8 L5.6,9.2 C5.0,8.4 3.9,8.4 3.2,9.1 C2.6,9.8 2.7,10.9 3.3,11.7 L6.3,15.7 C6.6,16.0 6.9,16.2 7.3,16.2 Z"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="1.75" />
-    <!-- Right raised cupped palm in supplication (Du'a) -->
+        android:strokeWidth="1.65" />
+    <!-- Left wrist cuff -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M12.8,17.2 L12.8,8.4 C12.8,7.3 13.7,6.5 14.7,6.5 C15.5,6.5 16.1,7.1 16.2,7.9 L16.7,12.2 L18.1,10.3 C18.7,9.5 19.8,9.4 20.5,10 C21.2,10.6 21.3,11.6 20.8,12.4 L17.6,17.5 C16.8,18.7 15.6,19.4 14.2,19.4 L12.8,19.4 Z"
+        android:pathData="M7.1,16.2 L7.1,18.2 C7.1,18.9 7.6,19.4 8.3,19.4 L9.7,19.4 C10.4,19.4 10.9,18.9 10.9,18.2 L10.9,16.2"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="1.75" />
-    <!-- Subtle inner palm lines -->
+        android:strokeWidth="1.65" />
+    <!-- Right raised cupped hand in supplication (Du'a) -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M9.6,12.6 L9.6,15.6"
+        android:pathData="M13.1,16.2 L13.1,6.8 C13.1,5.6 14.0,4.8 15.0,5.0 C15.9,5.2 16.5,6.0 16.7,7.0 L17.2,10.8 L18.4,9.2 C19.0,8.4 20.1,8.4 20.8,9.1 C21.4,9.8 21.3,10.9 20.7,11.7 L17.7,15.7 C17.4,16.0 17.1,16.2 16.7,16.2 Z"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
-        android:strokeWidth="1.35" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.65" />
+    <!-- Right wrist cuff -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M14.4,12.6 L14.4,15.6"
+        android:pathData="M13.1,16.2 L13.1,18.2 C13.1,18.9 13.6,19.4 14.3,19.4 L15.7,19.4 C16.4,19.4 16.9,18.9 16.9,18.2 L16.9,16.2"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
-        android:strokeWidth="1.35" />
-    <!-- Small rising light/prayer dot above hands -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M12,3.4 L12,4.4"
-        android:strokeColor="#FF000000"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.75" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.65" />
 </vector>

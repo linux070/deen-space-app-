@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -18,14 +20,30 @@ import com.example.MainActivity
 import com.example.R
 
 /**
+ * Application-scoped holder so SurahAudioPlayer survives Activity destruction
+ * and app swipe-away from Recents while audio continues in the background.
+ */
+object SurahAudioPlayerHolder {
+    @Volatile
+    private var instance: SurahAudioPlayer? = null
+
+    fun get(context: Context): SurahAudioPlayer {
+        return instance ?: synchronized(this) {
+            instance ?: SurahAudioPlayer(context.applicationContext).also { instance = it }
+        }
+    }
+}
+
+/**
  * Coordinates callbacks and state between SurahAudioPlayer / DeenViewModel and
- * the foreground SurahPlaybackService notification controls.
+ * the foreground SurahPlaybackService lock-screen & notification controls.
  */
 object SurahPlaybackBridge {
     const val ACTION_PLAY_PAUSE = "com.example.deenspace.ACTION_PLAY_PAUSE"
     const val ACTION_PREVIOUS = "com.example.deenspace.ACTION_PREVIOUS"
     const val ACTION_NEXT = "com.example.deenspace.ACTION_NEXT"
     const val ACTION_STOP = "com.example.deenspace.ACTION_STOP"
+    const val EXTRA_OPEN_PLAYER = "deen_open_player"
 
     @Volatile
     var onTogglePlayPause: (() -> Unit)? = null
@@ -35,6 +53,9 @@ object SurahPlaybackBridge {
 
     @Volatile
     var onNext: (() -> Unit)? = null
+
+    @Volatile
+    var onSeekTo: ((Long) -> Unit)? = null
 
     @Volatile
     var onStop: (() -> Unit)? = null
@@ -93,8 +114,8 @@ object SurahPlaybackBridge {
 }
 
 /**
- * Foreground mediaPlayback service keeping full-Surah recitation active while
- * the screen is off or the user switches apps, with lock-screen & notification controls.
+ * Foreground mediaPlayback service keeping full-Surah recitation (both online & offline)
+ * active while the screen is off, the user switches apps, or swipes the app away from Recents.
  */
 class SurahPlaybackService : Service() {
 
@@ -104,10 +125,15 @@ class SurahPlaybackService : Service() {
     }
 
     private var mediaSession: MediaSession? = null
+    private var artworkBitmap: Bitmap? = null
 
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
+        artworkBitmap = runCatching {
+            BitmapFactory.decodeResource(resources, R.drawable.ic_deen_space_logo)
+        }.getOrNull()
+
         mediaSession = MediaSession(this, "DeenSpaceRecitation").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
@@ -128,6 +154,12 @@ class SurahPlaybackService : Service() {
 
                 override fun onSkipToPrevious() {
                     SurahPlaybackBridge.onPrevious?.invoke()
+                }
+
+                override fun onSeekTo(pos: Long) {
+                    SurahPlaybackBridge.currentPositionMs = pos.coerceAtLeast(0L)
+                    SurahPlaybackBridge.onSeekTo?.invoke(pos.coerceAtLeast(0L))
+                    updateMediaSessionState()
                 }
 
                 override fun onStop() {
@@ -168,7 +200,19 @@ class SurahPlaybackService : Service() {
             return START_NOT_STICKY
         }
 
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep playing & showing lock-screen media controls when the app is swiped away.
+        // Only dismiss the service if playback is neither playing nor active.
+        val player = SurahAudioPlayerHolder.get(applicationContext)
+        if (!player.isPlaying.value && player.playingSurahNumber.value == null) {
+            stopForegroundAndSelf()
+        } else {
+            updateMediaSessionState()
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -179,6 +223,7 @@ class SurahPlaybackService : Service() {
             it.release()
         }
         mediaSession = null
+        artworkBitmap = null
         super.onDestroy()
     }
 
@@ -199,6 +244,7 @@ class SurahPlaybackService : Service() {
             .putString(MediaMetadata.METADATA_KEY_ARTIST, SurahPlaybackBridge.currentReciterName)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "Deen Space")
             .apply {
+                artworkBitmap?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) }
                 if (SurahPlaybackBridge.currentDurationMs > 0L) {
                     putLong(MediaMetadata.METADATA_KEY_DURATION, SurahPlaybackBridge.currentDurationMs)
                 }
@@ -218,6 +264,7 @@ class SurahPlaybackService : Service() {
                     PlaybackState.ACTION_PLAY_PAUSE or
                     PlaybackState.ACTION_SKIP_TO_PREVIOUS or
                     PlaybackState.ACTION_SKIP_TO_NEXT or
+                    PlaybackState.ACTION_SEEK_TO or
                     PlaybackState.ACTION_STOP
             )
             .setState(
@@ -232,6 +279,7 @@ class SurahPlaybackService : Service() {
     private fun buildNotification(): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(SurahPlaybackBridge.EXTRA_OPEN_PLAYER, true)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             this,
@@ -267,7 +315,10 @@ class SurahPlaybackService : Service() {
 
         @Suppress("DEPRECATION")
         return builder
-            .setSmallIcon(R.drawable.ic_deen_space_logo)
+            .setSmallIcon(R.drawable.ic_notification_quran)
+            .apply {
+                artworkBitmap?.let { setLargeIcon(it) }
+            }
             .setContentTitle(SurahPlaybackBridge.currentSurahTitle)
             .setContentText(SurahPlaybackBridge.currentReciterName.ifBlank { "Qur'an Recitation" })
             .setContentIntent(contentPendingIntent)
@@ -329,7 +380,7 @@ class SurahPlaybackService : Service() {
                     "Qur'an Recitation",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Playback controls for ongoing Surah recitation"
+                    description = "Lock-screen and background playback controls for Surah recitation"
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 }

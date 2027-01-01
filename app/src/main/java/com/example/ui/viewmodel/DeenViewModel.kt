@@ -14,6 +14,7 @@ import com.example.audio.QuranAudioPlayer
 import com.example.audio.QuranReciter
 import com.example.audio.ReciterStorageInfo
 import com.example.audio.SurahAudioPlayer
+import com.example.audio.SurahAudioPlayerHolder
 import com.example.audio.SurahPlaybackBridge
 import com.example.data.model.AllahName
 import com.example.data.model.BookmarkedAyah
@@ -65,7 +66,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     private val dataRepo = DeenDataRepository(application)
     private val prefsRepo = UserPreferencesRepository(application)
     private val audioPlayer = QuranAudioPlayer(application)
-    private val surahAudioPlayer = SurahAudioPlayer(application)
+    private val surahAudioPlayer = SurahAudioPlayerHolder.get(application)
     private val updateManager = GitHubUpdateManager(application)
 
     val playingAyahKey: StateFlow<String?> = audioPlayer.playingAyahKey
@@ -182,6 +183,11 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     private val _tasbihTotal = mutableIntStateOf(prefsRepo.getTasbihTotal())
     val tasbihTotal: State<Int> = _tasbihTotal
 
+    private val _tasbihCompleted = mutableStateOf(
+        _tasbihTarget.intValue > 0 && _tasbihCount.intValue >= _tasbihTarget.intValue
+    )
+    val tasbihCompleted: State<Boolean> = _tasbihCompleted
+
     // Preferences flows
     val themeMode: StateFlow<AppThemeMode> = prefsRepo.themeMode
     val appFontFamily: StateFlow<AppFontFamily> = prefsRepo.appFontFamily
@@ -210,6 +216,8 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     val namesGridView: StateFlow<Boolean> = prefsRepo.namesGridView
     val latestReleaseNotes: StateFlow<String?> = prefsRepo.latestReleaseNotes
     val dismissedHomeReminderKey: StateFlow<String?> = prefsRepo.dismissedHomeReminderKey
+    val kahfReadDateKey: StateFlow<String?> = prefsRepo.kahfReadDateKey
+    val kahfDismissedDateKey: StateFlow<String?> = prefsRepo.kahfDismissedDateKey
     val morningReminderEnabled: StateFlow<Boolean> = prefsRepo.morningReminderEnabled
     val morningReminderHour: StateFlow<Int> = prefsRepo.morningReminderHour
     val morningReminderMinute: StateFlow<Int> = prefsRepo.morningReminderMinute
@@ -226,6 +234,15 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _showUpdateSheet = MutableStateFlow(false)
     val showUpdateSheet: StateFlow<Boolean> = _showUpdateSheet.asStateFlow()
+
+    private val _fridayKahfDismissedForSession = MutableStateFlow(false)
+    val fridayKahfDismissedForSession: StateFlow<Boolean> = _fridayKahfDismissedForSession.asStateFlow()
+
+    private val _latestReleaseTag = MutableStateFlow<String?>(null)
+    val latestReleaseTag: StateFlow<String?> = _latestReleaseTag.asStateFlow()
+
+    private val _isRefreshingReleaseNotes = MutableStateFlow(false)
+    val isRefreshingReleaseNotes: StateFlow<Boolean> = _isRefreshingReleaseNotes.asStateFlow()
 
     private var lastAutoCheckMs = 0L
     private var lastAutoCheckSucceeded = false
@@ -248,6 +265,9 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         SurahPlaybackBridge.onNext = {
             val active = playingSurahNumber.value ?: 1
             playSurahAudio((active + 1).coerceAtMost(114))
+        }
+        SurahPlaybackBridge.onSeekTo = { positionMs ->
+            surahAudioPlayer.seekTo(positionMs)
         }
         SurahPlaybackBridge.onStop = {
             stopSurahAudio()
@@ -282,6 +302,9 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSurah(surahNumber: Int, targetAyah: Int = 1, replaceCurrentReader: Boolean = false) {
+        if (surahNumber == 18) {
+            markKahfOpenedToday()
+        }
         val safeAyah = targetAyah.coerceAtLeast(1)
         _isLoadingSurah.value = true
         _currentSurahDetail.value = null
@@ -570,17 +593,27 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         _tasbihTarget.intValue = preset.defaultTarget
         _tasbihCount.intValue = 0
         _tasbihLaps.intValue = 0
+        _tasbihCompleted.value = false
         persistTasbih()
     }
 
     fun incrementTasbih(): Boolean {
         var reachedTarget = false
+        val target = _tasbihTarget.intValue.coerceAtLeast(1)
+        if (_tasbihCompleted.value) {
+            // User already saw "Completed" on the previous tap — start the next round at 1.
+            _tasbihCompleted.value = false
+            _tasbihLaps.intValue += 1
+            _tasbihCount.intValue = 1
+            _tasbihTotal.intValue += 1
+            persistTasbih()
+            return false
+        }
         _tasbihTotal.intValue += 1
         val next = _tasbihCount.intValue + 1
-        val target = _tasbihTarget.intValue
-        if (target > 0 && next >= target) {
-            _tasbihCount.intValue = 0
-            _tasbihLaps.intValue += 1
+        if (next >= target) {
+            _tasbihCount.intValue = target
+            _tasbihCompleted.value = true
             reachedTarget = true
         } else {
             _tasbihCount.intValue = next
@@ -592,12 +625,14 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     fun resetTasbih() {
         _tasbihCount.intValue = 0
         _tasbihLaps.intValue = 0
+        _tasbihCompleted.value = false
         persistTasbih()
     }
 
     fun setCustomTarget(target: Int) {
         _tasbihTarget.intValue = target.coerceAtLeast(1)
         _tasbihCount.intValue = 0
+        _tasbihCompleted.value = false
         persistTasbih()
     }
 
@@ -723,6 +758,7 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { release ->
                 lastAutoCheckSucceeded = true
                 lastAutoCheckMs = System.currentTimeMillis()
+                _latestReleaseTag.value = release.versionName
                 prefsRepo.setLatestReleaseNotes(release.releaseNotes)
                 val isNewer = GitHubUpdateManager.isReleaseNewer(
                     release = release,
@@ -845,6 +881,43 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.setDismissedHomeReminderKey(key)
     }
 
+    fun todayDateKey(): String {
+        return java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+    }
+
+    fun markKahfOpenedToday() {
+        val today = todayDateKey()
+        prefsRepo.setKahfReadDateKey(today)
+        _fridayKahfDismissedForSession.value = true
+    }
+
+    fun dismissFridayKahfModal() {
+        prefsRepo.setKahfDismissedDateKey(todayDateKey())
+        _fridayKahfDismissedForSession.value = true
+    }
+
+    fun openNowPlayingIfActive() {
+        if (playingSurahNumber.value != null && currentScreen != Screen.NowPlaying) {
+            navigateTo(Screen.NowPlaying)
+        }
+    }
+
+    fun refreshWhatsNewNotes() {
+        if (_isRefreshingReleaseNotes.value) return
+        _isRefreshingReleaseNotes.value = true
+        viewModelScope.launch {
+            try {
+                val result = updateManager.fetchLatestRelease()
+                result.onSuccess { release ->
+                    _latestReleaseTag.value = release.versionName
+                    prefsRepo.setLatestReleaseNotes(release.releaseNotes)
+                }
+            } finally {
+                _isRefreshingReleaseNotes.value = false
+            }
+        }
+    }
+
     fun setMorningReminder(enabled: Boolean, hour: Int = morningReminderHour.value, minute: Int = morningReminderMinute.value) {
         prefsRepo.setMorningReminder(enabled, hour, minute)
         ReminderScheduler.syncReminder(getApplication(), ReminderKind.MORNING, enabled, hour, minute)
@@ -897,14 +970,18 @@ class DeenViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        SurahPlaybackBridge.onTogglePlayPause = null
-        SurahPlaybackBridge.onPrevious = null
-        SurahPlaybackBridge.onNext = null
-        SurahPlaybackBridge.onStop = null
         updateDownloadJob?.cancel()
         updateManager.cancelDownload()
         audioPlayer.release()
-        surahAudioPlayer.release()
+        // Keep SurahAudioPlayerHolder alive when a Surah is playing/active so background
+        // and lock-screen controls survive swiping the app away from Recents.
+        if (!surahAudioPlayer.isPlaying.value && surahAudioPlayer.playingSurahNumber.value == null) {
+            SurahPlaybackBridge.onTogglePlayPause = null
+            SurahPlaybackBridge.onPrevious = null
+            SurahPlaybackBridge.onNext = null
+            SurahPlaybackBridge.onSeekTo = null
+            SurahPlaybackBridge.onStop = null
+        }
         super.onCleared()
     }
 }

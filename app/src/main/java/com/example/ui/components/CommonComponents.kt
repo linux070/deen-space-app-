@@ -42,7 +42,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import com.example.audio.QuranReciter
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -210,10 +210,10 @@ fun AppTopBar(
                     modifier = Modifier.testTag("top_bar_back_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Back",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -272,13 +272,28 @@ fun AppSearchBar(
     modifier: Modifier = Modifier
 ) {
     val colors = DeenTheme.colors
+    val fieldShape = RoundedCornerShape(14.dp)
+    val searchBg = when {
+        colors.isDark -> colors.card
+        colors.isSepia -> colors.card
+        else -> colors.card
+    }
+    val searchBorder = when {
+        colors.isDark -> Color.White.copy(alpha = 0.12f)
+        colors.isSepia -> colors.hairline.copy(alpha = 0.95f)
+        else -> colors.hairline.copy(alpha = 0.85f)
+    }
+    val iconTint = if (colors.isDark) colors.textSecondary else colors.textTertiary
+    val placeholderTint = colors.textSecondary.copy(alpha = if (colors.isDark) 0.78f else 0.72f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.tonalFill)
-            .padding(horizontal = 12.dp),
+            .height(46.dp)
+            .clip(fieldShape)
+            .background(searchBg)
+            .border(width = 0.8.dp, color = searchBorder, shape = fieldShape)
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
@@ -288,8 +303,8 @@ fun AppSearchBar(
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = null,
-                tint = colors.textTertiary,
-                modifier = Modifier.size(18.dp)
+                tint = iconTint,
+                modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -297,7 +312,7 @@ fun AppSearchBar(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textTertiary,
+                        color = placeholderTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -8,12 +8,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import java.util.Calendar
+import java.util.Locale
 
 enum class ReminderKind(
     val id: String,
@@ -123,7 +125,7 @@ object ReminderScheduler {
         syncReminder(
             context = context,
             kind = ReminderKind.FRIDAY_KAHF,
-            enabled = prefs.getBoolean("reminder_kahf_enabled", false),
+            enabled = prefs.getBoolean("reminder_kahf_enabled", true),
             hour = prefs.getInt("reminder_kahf_hour", 9),
             minute = prefs.getInt("reminder_kahf_minute", 0)
         )
@@ -184,12 +186,27 @@ class ReminderReceiver : BroadcastReceiver() {
                     prefs.getInt("reminder_evening_minute", 30)
                 )
             }
-            ReminderKind.FRIDAY_KAHF -> if (prefs.getBoolean("reminder_kahf_enabled", false)) {
+            ReminderKind.FRIDAY_KAHF -> if (prefs.getBoolean("reminder_kahf_enabled", true)) {
                 ReminderScheduler.syncReminder(
                     context, kind, true,
                     prefs.getInt("reminder_kahf_hour", 9),
                     prefs.getInt("reminder_kahf_minute", 0)
                 )
+            }
+        }
+
+        // Don't disturb the user on Friday if they already opened Surah Al-Kahf today.
+        if (kind == ReminderKind.FRIDAY_KAHF) {
+            val cal = Calendar.getInstance()
+            val todayKey = String.format(
+                Locale.US,
+                "%04d-%02d-%02d",
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH) + 1,
+                cal.get(Calendar.DAY_OF_MONTH)
+            )
+            if (prefs.getString("kahf_read_date_key", null) == todayKey) {
+                return
             }
         }
 
@@ -213,12 +230,19 @@ class ReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val largeIcon = runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.ic_deen_space_logo)
+        }.getOrNull()
+
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_deen_space_logo)
+            .setSmallIcon(R.drawable.ic_notification_quran)
+            .setLargeIcon(largeIcon)
             .setContentTitle(kind.title)
             .setContentText(kind.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(kind.body))
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(contentPendingIntent)
             .build()
 

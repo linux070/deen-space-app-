@@ -120,6 +120,12 @@ class UserPreferencesRepository(context: Context) {
     )
     val dismissedHomeReminderKey: StateFlow<String?> = _dismissedHomeReminderKey.asStateFlow()
 
+    private val _kahfReadDateKey = MutableStateFlow(prefs.getString("kahf_read_date_key", null))
+    val kahfReadDateKey: StateFlow<String?> = _kahfReadDateKey.asStateFlow()
+
+    private val _kahfDismissedDateKey = MutableStateFlow(prefs.getString("kahf_dismissed_date_key", null))
+    val kahfDismissedDateKey: StateFlow<String?> = _kahfDismissedDateKey.asStateFlow()
+
     // Local Reminder Preferences
     private val _morningReminderEnabled = MutableStateFlow(prefs.getBoolean("reminder_morning_enabled", false))
     val morningReminderEnabled: StateFlow<Boolean> = _morningReminderEnabled.asStateFlow()
@@ -135,7 +141,7 @@ class UserPreferencesRepository(context: Context) {
     private val _eveningReminderMinute = MutableStateFlow(prefs.getInt("reminder_evening_minute", 30).coerceIn(0, 59))
     val eveningReminderMinute: StateFlow<Int> = _eveningReminderMinute.asStateFlow()
 
-    private val _kahfReminderEnabled = MutableStateFlow(prefs.getBoolean("reminder_kahf_enabled", false))
+    private val _kahfReminderEnabled = MutableStateFlow(prefs.getBoolean("reminder_kahf_enabled", true))
     val kahfReminderEnabled: StateFlow<Boolean> = _kahfReminderEnabled.asStateFlow()
     private val _kahfReminderHour = MutableStateFlow(prefs.getInt("reminder_kahf_hour", 9).coerceIn(0, 23))
     val kahfReminderHour: StateFlow<Int> = _kahfReminderHour.asStateFlow()
@@ -547,6 +553,22 @@ class UserPreferencesRepository(context: Context) {
         if (clean == null) editor.remove("dismissed_home_reminder_key") else editor.putString("dismissed_home_reminder_key", clean)
         editor.commit()
         _dismissedHomeReminderKey.value = clean
+    }
+
+    fun setKahfReadDateKey(dateKey: String?) {
+        val clean = dateKey?.takeIf { it.isNotBlank() }
+        val editor = prefs.edit()
+        if (clean == null) editor.remove("kahf_read_date_key") else editor.putString("kahf_read_date_key", clean)
+        editor.commit()
+        _kahfReadDateKey.value = clean
+    }
+
+    fun setKahfDismissedDateKey(dateKey: String?) {
+        val clean = dateKey?.takeIf { it.isNotBlank() }
+        val editor = prefs.edit()
+        if (clean == null) editor.remove("kahf_dismissed_date_key") else editor.putString("kahf_dismissed_date_key", clean)
+        editor.commit()
+        _kahfDismissedDateKey.value = clean
     }
 
     fun setMorningReminder(enabled: Boolean, hour: Int = _morningReminderHour.value, minute: Int = _morningReminderMinute.value) {

@@ -55,9 +55,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -139,16 +141,14 @@ fun NamesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 12.dp)
+                .padding(bottom = 14.dp)
         ) {
             AppSearchBar(
                 query = searchQuery,
                 onQueryChange = { viewModel.setNamesSearch(it) },
-                placeholder = "Search names"
+                placeholder = "Search by name or meaning"
             )
         }
-
-        HairlineDivider()
 
         if (filteredNames.isEmpty() && names.isNotEmpty()) {
             EmptyPlaceholder(
@@ -319,17 +319,34 @@ fun NamesScreen(
     val startIndex = selectedNameIndex
     if (startIndex != null && filteredNames.isNotEmpty()) {
         val safeInitial = startIndex.coerceIn(0, filteredNames.lastIndex)
-        val detailPagerState = rememberPagerState(
-            initialPage = safeInitial,
-            pageCount = { filteredNames.size }
-        )
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val detailPagerState = key(safeInitial, filteredNames.size) {
+            rememberPagerState(
+                initialPage = safeInitial,
+                pageCount = { filteredNames.size }
+            )
+        }
         val currentItem = filteredNames[detailPagerState.currentPage.coerceIn(0, filteredNames.lastIndex)]
+        val sheetScrim = Color.Black.copy(alpha = if (colors.isDark) 0.66f else 0.42f)
 
         ModalBottomSheet(
             onDismissRequest = { selectedNameIndex = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = colors.card,
-            contentColor = colors.textPrimary
+            contentColor = colors.textPrimary,
+            tonalElevation = 0.dp,
+            scrimColor = sheetScrim,
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 6.dp)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.hairline.copy(alpha = 0.9f))
+                )
+            }
         ) {
             Column(
                 modifier = Modifier
@@ -399,9 +416,10 @@ fun NamesScreen(
 
                 HorizontalPager(
                     state = detailPagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 216.dp)
+                        .height(248.dp)
                         .testTag("names_detail_pager")
                 ) { pageIndex ->
                     val item = filteredNames[pageIndex]

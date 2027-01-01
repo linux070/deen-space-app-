@@ -126,14 +126,6 @@ class GitHubUpdateManager(
             if (remoteCode != null && currentVersionCode > 0L) {
                 return remoteCode > currentVersionCode
             }
-            // Legacy 1.17.x releases predate the 0.10 restart and have lower versionCode.
-            val remoteParts = parseNumericParts(release.tagName)
-            val currentParts = parseNumericParts(currentVersionName)
-            if (remoteParts.size >= 2 && currentParts.isNotEmpty() &&
-                currentParts[0] == 0 && remoteParts[0] == 1 && remoteParts[1] == 17
-            ) {
-                return false
-            }
             return isNewerVersion(release.tagName, currentVersionName)
         }
 
@@ -161,13 +153,20 @@ class GitHubUpdateManager(
             val lines = rawBody.lines()
                 .map { it.trim() }
                 .filterNot { line ->
-                    line.startsWith("### Verification") ||
-                        line.startsWith("- **SHA-256:**") ||
-                        line.startsWith("- **Version Code:**") ||
-                        line.startsWith("- **File:**") ||
-                        line.startsWith("SHA-256:") ||
-                        line.startsWith("1. Download") ||
-                        line.startsWith("2. Open the file")
+                    val lower = line.lowercase(Locale.US)
+                    lower.startsWith("### verification") ||
+                        lower.startsWith("- **sha-256") ||
+                        lower.startsWith("- **version code") ||
+                        lower.startsWith("- **file:") ||
+                        lower.startsWith("sha-256:") ||
+                        lower.startsWith("version code:") ||
+                        lower.startsWith("1. download") ||
+                        lower.startsWith("2. open") ||
+                        lower.contains("download and install") ||
+                        lower.startsWith("latest version") ||
+                        lower.startsWith("## deen space") ||
+                        lower.startsWith("# deen space") ||
+                        lower == "---"
                 }
                 .map { line ->
                     line.replace(Regex("^#+\\s*"), "")
@@ -178,7 +177,7 @@ class GitHubUpdateManager(
                 .filter { it.isNotEmpty() }
 
             return lines.take(6).joinToString("\n").ifBlank {
-                "Includes stability improvements, visual refinements, and the latest updates."
+                "Bug fixes and small improvements."
             }
         }
 

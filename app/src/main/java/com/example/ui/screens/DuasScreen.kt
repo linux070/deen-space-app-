@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flight
@@ -118,8 +119,18 @@ import java.util.Calendar
 private data class DuaCategoryMeta(
     val id: String,
     val title: String,
-    val icon: ImageVector
-)
+    val icon: ImageVector,
+    val drawableRes: Int,
+    val cropScale: Float = 1.04f,
+    val extraCategoryIds: List<String> = emptyList(),
+    val subtitle: String? = null
+) {
+    val allCategoryIds: List<String>
+        get() = listOf(id) + extraCategoryIds
+
+    val routeCategoryId: String
+        get() = allCategoryIds.joinToString(",")
+}
 
 private data class TimeGuidanceRecommendation(
     val categoryId: String,
@@ -163,35 +174,29 @@ private fun currentTimeGuidance(hour: Int = Calendar.getInstance().get(Calendar.
 }
 
 private val duaGroups: List<Pair<String, List<DuaCategoryMeta>>> = listOf(
-    "Daily" to listOf(
-        DuaCategoryMeta("morning", "Morning", Icons.Outlined.WbSunny),
-        DuaCategoryMeta("evening", "Evening", Icons.Outlined.NightsStay),
-        DuaCategoryMeta("waking", "Waking Up", Icons.Outlined.WbTwilight),
-        DuaCategoryMeta("sleeping", "Before Sleep", Icons.Outlined.Bedtime)
-    ),
     "Prayer & Dhikr" to listOf(
-        DuaCategoryMeta("salah", "During Salah", Icons.Outlined.SelfImprovement),
-        DuaCategoryMeta("after-salah", "After Salah", Icons.Outlined.SelfImprovement),
-        DuaCategoryMeta("remembrance", "Remembrance", Icons.Outlined.AutoAwesome),
-        DuaCategoryMeta("salawat", "Salawat", Icons.Outlined.StarOutline),
-        DuaCategoryMeta("dhikr", "General Dhikr", Icons.Outlined.Spa)
+        DuaCategoryMeta("salah", "During Salah", Icons.Outlined.SelfImprovement, R.drawable.dua_salah_1798815725827, 1.04f),
+        DuaCategoryMeta("after-salah", "After Salah", Icons.Outlined.SelfImprovement, R.drawable.dua_after_salah_1798815727085, 1.08f),
+        DuaCategoryMeta("remembrance", "Remembrance", Icons.Outlined.AutoAwesome, R.drawable.dua_remembrance_1798815727080, 1.14f),
+        DuaCategoryMeta("salawat", "Salawat", Icons.Outlined.StarOutline, R.drawable.dua_salawat_1798815726428, 1.14f),
+        DuaCategoryMeta("dhikr", "General Dhikr", Icons.Outlined.Spa, R.drawable.dua_dhikr_1798815744972, 1.04f)
     ),
     "Collections" to listOf(
-        DuaCategoryMeta("robbana", "40 Rabbana", Icons.AutoMirrored.Outlined.MenuBook),
-        DuaCategoryMeta("prophetic", "Prophetic Duas", Icons.AutoMirrored.Outlined.MenuBook),
-        DuaCategoryMeta("emotions", "Heart & Emotions", Icons.Outlined.FavoriteBorder),
-        DuaCategoryMeta("istikhara", "Istikhara", Icons.Outlined.AutoAwesome),
-        DuaCategoryMeta("ramadan", "Ramadan", Icons.Outlined.NightsStay)
+        DuaCategoryMeta("robbana", "40 Rabbana", Icons.AutoMirrored.Outlined.MenuBook, R.drawable.dua_rabbana_1798815746887, 1.04f),
+        DuaCategoryMeta("prophetic", "Prophetic Duas", Icons.AutoMirrored.Outlined.MenuBook, R.drawable.dua_prophetic_1798815746342, 1.16f),
+        DuaCategoryMeta("emotions", "Heart & Emotions", Icons.Outlined.FavoriteBorder, R.drawable.dua_emotions_1798815747205, 1.04f),
+        DuaCategoryMeta("istikhara", "Istikhara", Icons.Outlined.AutoAwesome, R.drawable.dua_istikhara_flat_1798815786805, 1.04f),
+        DuaCategoryMeta("ramadan", "Ramadan", Icons.Outlined.NightsStay, R.drawable.dua_ramadan_1798815765928, 1.18f)
     ),
     "Everyday Life" to listOf(
-        DuaCategoryMeta("eating", "Food & Drink", Icons.Outlined.Restaurant),
-        DuaCategoryMeta("home", "Home", Icons.Outlined.Home),
-        DuaCategoryMeta("travel", "Travel", Icons.Outlined.Flight),
-        DuaCategoryMeta("illness", "Healing & Illness", Icons.Outlined.Healing),
-        DuaCategoryMeta("dressing", "Clothing", Icons.Outlined.Spa),
-        DuaCategoryMeta("etiquette", "Etiquette", Icons.Outlined.StarOutline),
-        DuaCategoryMeta("toilet", "Restroom", Icons.Outlined.Home),
-        DuaCategoryMeta("animals", "Nature & Animals", Icons.Outlined.Spa)
+        DuaCategoryMeta("waking", "Waking Up", Icons.Outlined.WbTwilight, R.drawable.dua_waking_1798815767144, 1.04f),
+        DuaCategoryMeta("sleeping", "Before Sleep", Icons.Outlined.Bedtime, R.drawable.dua_sleeping_1798815767305, 1.04f),
+        DuaCategoryMeta("eating", "Food & Drink", Icons.Outlined.Restaurant, R.drawable.dua_eating_1798815767621, 1.04f),
+        DuaCategoryMeta("home", "Home", Icons.Outlined.Home, R.drawable.dua_home_1798815787167, 1.04f),
+        DuaCategoryMeta("travel", "Travel", Icons.Outlined.Flight, R.drawable.dua_travel_1798815787344, 1.04f),
+        DuaCategoryMeta("illness", "Healing", Icons.Outlined.Healing, R.drawable.dua_healing_1798815787309, 1.04f),
+        DuaCategoryMeta("dressing", "Clothing & Manners", Icons.Outlined.Spa, R.drawable.dua_manners_1798815788579, 1.04f, extraCategoryIds = listOf("etiquette")),
+        DuaCategoryMeta("animals", "Nature & Daily", Icons.Outlined.StarOutline, R.drawable.dua_nature_1798815806824, 1.04f, extraCategoryIds = listOf("toilet"))
     )
 )
 
@@ -208,7 +213,6 @@ fun DuasScreen(
     val translationSize by viewModel.translationFontSize.collectAsState()
     val showTranslation by viewModel.showTranslation.collectAsState()
     val showTransliteration by viewModel.showTransliteration.collectAsState()
-    val completedToday by viewModel.completedAdhkarToday.collectAsState()
     val duaCounts by viewModel.duaCounts.collectAsState()
     val hapticEnabled by viewModel.hapticFeedback.collectAsState()
 
@@ -224,32 +228,15 @@ fun DuasScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val completedGuidanceCount = remember(completedToday) {
-        allDailyGuidanceTasks.count { completedToday.contains(it.storageKey) }
-    }
-    val totalGuidanceCount = allDailyGuidanceTasks.size
     val timeGuidance = remember(currentHour) { currentTimeGuidance(currentHour) }
-
-    val morningDuas = remember(duas) { duas.filter { it.category.equals("morning", ignoreCase = true) } }
-    val eveningDuas = remember(duas) { duas.filter { it.category.equals("evening", ignoreCase = true) } }
-    val morningCompleted = remember(morningDuas, duaCounts) {
-        morningDuas.count { (duaCounts[it.id] ?: 0) >= it.repeatTarget.coerceAtLeast(1) }
-    }
-    val eveningCompleted = remember(eveningDuas, duaCounts) {
-        eveningDuas.count { (duaCounts[it.id] ?: 0) >= it.repeatTarget.coerceAtLeast(1) }
-    }
-
-    val countsByCategory = remember(duas) {
-        duas.groupingBy { it.category.lowercase() }.eachCount()
-    }
 
     val flatCategories = remember { duaGroups.flatMap { it.second } }
 
-    val matchingCategories = remember(searchQuery, flatCategories, countsByCategory) {
+    val matchingCategories = remember(searchQuery, flatCategories) {
         if (searchQuery.isBlank()) emptyList() else {
-            flatCategories.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                    it.id.contains(searchQuery, ignoreCase = true)
+            flatCategories.filter { meta ->
+                meta.title.contains(searchQuery, ignoreCase = true) ||
+                    meta.allCategoryIds.any { it.contains(searchQuery, ignoreCase = true) }
             }
         }
     }
@@ -314,13 +301,11 @@ fun DuasScreen(
                                 SectionHeader(text = "Collections")
                                 GroupedContainer {
                                     matchingCategories.forEachIndexed { idx, meta ->
-                                        val count = countsByCategory[meta.id] ?: 0
                                         NativeListRow(
                                             title = meta.title,
                                             leadingIcon = meta.icon,
                                             leadingTint = colors.accent,
-                                            trailingText = if (count > 0) "$count" else null,
-                                            onClick = { viewModel.openDuaCategory(meta.id, meta.title) },
+                                            onClick = { viewModel.openDuaCategory(meta.routeCategoryId, meta.title) },
                                             testTag = "search_dua_cat_${meta.id}"
                                         )
                                         if (idx < matchingCategories.lastIndex) {
@@ -413,54 +398,338 @@ fun DuasScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Atmospheric Daily Adhkar Morning & Evening card pair
+                // Atmospheric Daily Adhkar Morning & Evening card pair (clean, no counters)
                 item(key = "daily_guidance_tracker") {
                     DailyAdhkarCardsSection(
-                        morningCompleted = morningCompleted,
-                        morningTotal = morningDuas.size,
-                        eveningCompleted = eveningCompleted,
-                        eveningTotal = eveningDuas.size,
-                        checklistCompleted = completedGuidanceCount,
-                        checklistTotal = totalGuidanceCount,
                         activePeriod = timeGuidance.periodLabel,
                         onOpenMorning = { viewModel.openDuaCategory("morning", "Morning") },
-                        onOpenEvening = { viewModel.openDuaCategory("evening", "Evening") },
-                        onOpenChecklist = { viewModel.navigateTo(Screen.DailyGuidance) }
+                        onOpenEvening = { viewModel.openDuaCategory("evening", "Evening") }
                     )
                 }
 
                 duaGroups.forEach { (groupTitle, items) ->
                     item(key = groupTitle) {
-                        Column {
-                            SectionHeader(text = groupTitle)
-                            GroupedContainer {
-                                items.forEachIndexed { index, meta ->
-                                    val count = countsByCategory[meta.id] ?: 0
-                                    NativeListRow(
+                        val boxes = buildList {
+                            items.forEach { meta ->
+                                add(
+                                    DuaBoxItem(
                                         title = meta.title,
-                                        leadingIcon = meta.icon,
-                                        leadingTint = colors.accent,
-                                        trailingText = if (count > 0) "$count" else null,
-                                        onClick = { viewModel.openDuaCategory(meta.id, meta.title) },
+                                        subtitle = meta.subtitle,
+                                        icon = meta.icon,
+                                        drawableRes = meta.drawableRes,
+                                        cropScale = meta.cropScale,
+                                        onClick = { viewModel.openDuaCategory(meta.routeCategoryId, meta.title) },
                                         testTag = "dua_cat_${meta.id}"
                                     )
-                                    if (index < items.lastIndex || groupTitle == "Prayer & Dhikr") {
-                                        HairlineDivider(startIndent = 62.dp)
-                                    }
-                                }
-                                if (groupTitle == "Prayer & Dhikr") {
-                                    NativeListRow(
+                                )
+                            }
+                            if (groupTitle == "Prayer & Dhikr") {
+                                add(
+                                    DuaBoxItem(
                                         title = "99 Names",
                                         subtitle = "Asma ul-Husna",
-                                        leadingIcon = Icons.Outlined.AutoAwesome,
-                                        leadingTint = colors.accent,
-                                        trailingText = "99",
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        drawableRes = R.drawable.dua_names_1798815745716,
+                                        cropScale = 1.04f,
                                         onClick = { viewModel.navigateTo(Screen.Names) },
                                         testTag = "duas_explore_names"
                                     )
-                                }
+                                )
                             }
                         }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CollectionBannerCard(groupTitle = groupTitle)
+                            DuaBoxGrid(items = boxes)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class DuaBoxItem(
+    val title: String,
+    val subtitle: String? = null,
+    val icon: ImageVector,
+    val drawableRes: Int,
+    val cropScale: Float = 1.04f,
+    val onClick: () -> Unit,
+    val testTag: String
+)
+
+@Composable
+private fun DuaBoxGrid(items: List<DuaBoxItem>) {
+    val rows = remember(items) { items.chunked(2) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEach { rowItems ->
+            if (rowItems.size == 1) {
+                DuaCategoryBox(
+                    item = rowItems.first(),
+                    fullWidth = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        DuaCategoryBox(
+                            item = item,
+                            fullWidth = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuaCategoryBox(
+    item: DuaBoxItem,
+    fullWidth: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val dotGold = Color(0xFFE5BE72)
+    val previewPainter = if (LocalInspectionMode.current) painterResource(item.drawableRes) else null
+    val scrimColors = listOf(
+        Color(0xFF0A1614).copy(alpha = 0.42f),
+        Color(0xFF0C1816).copy(alpha = 0.36f),
+        Color(0xFF081210).copy(alpha = 0.85f)
+    )
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFF152521),
+        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
+        modifier = modifier
+            .height(if (fullWidth) 114.dp else 120.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = item.onClick)
+            .testTag(item.testTag)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = item.drawableRes,
+                contentDescription = null,
+                placeholder = previewPainter,
+                error = previewPainter,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = item.cropScale
+                        scaleY = item.cropScale
+                    }
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(colors = scrimColors))
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color(0xFF0A1412).copy(alpha = 0.62f),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            tint = Color(0xFFFFE5A6),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.1).sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!item.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = Color.White.copy(alpha = 0.80f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionBannerCard(
+    groupTitle: String,
+    modifier: Modifier = Modifier
+) {
+    val dotGold = Color(0xFFE5BE72)
+
+    val drawableRes: Int
+    val arabicTitle: String
+    val subtitle: String
+    val icon: ImageVector
+    val cropScale: Float
+    val fallbackBg: Color
+    val gradientColors: List<Color>
+
+    when (groupTitle) {
+        "Prayer & Dhikr" -> {
+            drawableRes = R.drawable.img_dua_prayer_dhikr_1798814350615
+            arabicTitle = "الصَّلَاةُ وَالذِّكْرُ"
+            subtitle = "Salah, remembrance & 99 Names"
+            icon = Icons.Outlined.SelfImprovement
+            cropScale = 1.12f
+            fallbackBg = Color(0xFF1D332D)
+            gradientColors = listOf(
+                Color(0xFF162823).copy(alpha = 0.80f),
+                Color(0xFF1B302A).copy(alpha = 0.50f),
+                Color(0xFF10201B).copy(alpha = 0.78f)
+            )
+        }
+        "Collections" -> {
+            drawableRes = R.drawable.img_dua_collections_1798814349559
+            arabicTitle = "الْأَدْعِيَةُ الْمَأْثُورَةُ"
+            subtitle = "Prophetic & Qur'anic supplications"
+            icon = Icons.AutoMirrored.Outlined.MenuBook
+            cropScale = 1.04f
+            fallbackBg = Color(0xFF13222A)
+            gradientColors = listOf(
+                Color(0xFF0E1B22).copy(alpha = 0.82f),
+                Color(0xFF14242C).copy(alpha = 0.48f),
+                Color(0xFF0A141A).copy(alpha = 0.80f)
+            )
+        }
+        else -> {
+            drawableRes = R.drawable.dua_everyday_banner_1798815725910
+            arabicTitle = "أَدْعِيَةُ الْيَوْمِ"
+            subtitle = "Waking, sleep, home & daily moments"
+            icon = Icons.Outlined.WbTwilight
+            cropScale = 1.06f
+            fallbackBg = Color(0xFF28251C)
+            gradientColors = listOf(
+                Color(0xFF222017).copy(alpha = 0.80f),
+                Color(0xFF272219).copy(alpha = 0.46f),
+                Color(0xFF161510).copy(alpha = 0.76f)
+            )
+        }
+    }
+
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(drawableRes)
+    } else {
+        null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = fallbackBg,
+        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.12f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .testTag("dua_banner_${groupTitle.lowercase().replace(" ", "_").replace("&", "and")}")
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = drawableRes,
+                contentDescription = null,
+                placeholder = previewPainter,
+                error = previewPainter,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = cropScale
+                        scaleY = cropScale
+                    }
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.horizontalGradient(colors = gradientColors))
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = arabicTitle,
+                        fontFamily = DeenTheme.arabicFont,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        color = dotGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = groupTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 17.sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = Color(0xFF0A1412).copy(alpha = 0.62f),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = Color(0xFFFFE5A6),
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
             }
@@ -470,21 +739,10 @@ fun DuasScreen(
 
 @Composable
 private fun DailyAdhkarCardsSection(
-    morningCompleted: Int,
-    morningTotal: Int,
-    eveningCompleted: Int,
-    eveningTotal: Int,
-    checklistCompleted: Int,
-    checklistTotal: Int,
     activePeriod: String,
     onOpenMorning: () -> Unit,
-    onOpenEvening: () -> Unit,
-    onOpenChecklist: () -> Unit
+    onOpenEvening: () -> Unit
 ) {
-    val colors = DeenTheme.colors
-    val safeChecklistTotal = checklistTotal.coerceAtLeast(1)
-    val safeChecklistDone = checklistCompleted.coerceIn(0, safeChecklistTotal)
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -505,8 +763,6 @@ private fun DailyAdhkarCardsSection(
             AtmosphericAdhkarCard(
                 title = "Morning",
                 arabicTitle = "أَذْكَارُ الصَّبَاحِ",
-                completed = morningCompleted,
-                total = morningTotal,
                 icon = Icons.Outlined.WbSunny,
                 drawableRes = R.drawable.img_adhkar_morning_1798797263578,
                 isMorning = true,
@@ -520,8 +776,6 @@ private fun DailyAdhkarCardsSection(
             AtmosphericAdhkarCard(
                 title = "Evening",
                 arabicTitle = "أَذْكَارُ الْمَسَاءِ",
-                completed = eveningCompleted,
-                total = eveningTotal,
                 icon = Icons.Outlined.NightsStay,
                 drawableRes = R.drawable.img_adhkar_evening_1798797263940,
                 isMorning = false,
@@ -533,46 +787,6 @@ private fun DailyAdhkarCardsSection(
                     .testTag("adhkar_card_evening")
             )
         }
-
-        // Compact Daily Checklist entry row below the atmospheric cards
-        GroupedContainer(cornerRadius = 14.dp) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenChecklist)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .testTag("duas_explore_daily_guidance"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Daily Checklist",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = colors.textPrimary
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "$safeChecklistDone / $safeChecklistTotal",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = colors.textSecondary
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Open daily checklist",
-                        tint = colors.textTertiary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -580,8 +794,6 @@ private fun DailyAdhkarCardsSection(
 private fun AtmosphericAdhkarCard(
     title: String,
     arabicTitle: String,
-    completed: Int,
-    total: Int,
     icon: ImageVector,
     drawableRes: Int,
     isMorning: Boolean,
@@ -589,35 +801,32 @@ private fun AtmosphericAdhkarCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val safeTotal = total.coerceAtLeast(1)
-    val safeCompleted = completed.coerceIn(0, safeTotal)
-    val progress = (safeCompleted.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
     val dotGold = Color(0xFFE5BE72)
     val scrimColors = if (isMorning) {
         listOf(
-            Color(0xFF1F352E).copy(alpha = 0.56f),
-            Color(0xFF192823).copy(alpha = 0.42f),
+            Color(0xFF1F352E).copy(alpha = 0.42f),
+            Color(0xFF192823).copy(alpha = 0.36f),
             Color(0xFF13201C).copy(alpha = 0.78f)
         )
     } else {
         listOf(
-            Color(0xFF0A141A).copy(alpha = 0.46f),
-            Color(0xFF0B181F).copy(alpha = 0.40f),
+            Color(0xFF0A141A).copy(alpha = 0.40f),
+            Color(0xFF0B181F).copy(alpha = 0.36f),
             Color(0xFF070F14).copy(alpha = 0.84f)
         )
     }
     val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = if (isMorning) Color(0xFF28423A) else Color(0xFF0D1C23),
         border = BorderStroke(
             width = if (isHighlighted) 1.dp else 0.6.dp,
-            color = if (isHighlighted) dotGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f)
+            color = if (isHighlighted) dotGold.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.14f)
         ),
         modifier = modifier
-            .height(152.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .height(120.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -630,7 +839,6 @@ private fun AtmosphericAdhkarCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Crop slightly tighter on the evening watercolor illustration to hide paper edges
                         val s = if (isMorning) 1.04f else 1.16f
                         scaleX = s
                         scaleY = s
@@ -646,81 +854,45 @@ private fun AtmosphericAdhkarCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color(0xFF0A1412).copy(alpha = 0.62f),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(30.dp)
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = if (isMorning) Color(0xFFFFE5A6) else Color(0xFFF3E4B8),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "$safeCompleted/$total",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = Color.White.copy(alpha = 0.92f)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = title,
+                            tint = Color(0xFFFFE5A6),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         text = arabicTitle,
                         fontFamily = DeenTheme.arabicFont,
-                        fontSize = 18.sp,
-                        lineHeight = 24.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
                         color = dotGold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 17.sp
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.1).sp
                         ),
                         color = Color.White,
                         maxLines = 1
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    // Slim bottom progress track with active dot indicator
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.5.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.30f))
-                        )
-                        if (progress > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress.coerceAtLeast(0.06f))
-                                    .height(3.5.dp)
-                                    .clip(CircleShape)
-                                    .background(dotGold)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(dotGold)
-                        )
-                    }
                 }
             }
         }
@@ -761,10 +933,16 @@ fun DuaCategoryScreen(
 
     BackHandler { viewModel.navigateBack() }
 
-    val items = remember(duas, categoryId) {
+    val categoryKeys = remember(categoryId) {
+        categoryId.split(",")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+    val items = remember(duas, categoryKeys) {
         duas.filter { item ->
-            item.category.equals(categoryId, ignoreCase = true) ||
-                item.tags.any { it.equals(categoryId, ignoreCase = true) }
+            item.category.lowercase() in categoryKeys ||
+                item.tags.any { it.lowercase() in categoryKeys }
         }
     }
 
@@ -901,7 +1079,7 @@ fun DuaCategoryScreen(
                 // Balanced, uniform Dua card aligned cleanly with top/bottom page edges
                 HorizontalPager(
                     state = pagerState,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 4.dp),
                     pageSpacing = 24.dp,
                     modifier = Modifier
                         .weight(1f)
@@ -913,10 +1091,10 @@ fun DuaCategoryScreen(
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = 6.dp),
-                        contentAlignment = Alignment.TopCenter
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        val cardHeight = (maxHeight * 0.90f).coerceAtLeast(260.dp)
+                        val cardHeight = (maxHeight * 0.72f).coerceIn(280.dp, 460.dp)
                         DuaPagerCard(
                             dua = dua,
                             arabicSize = arabicSize,

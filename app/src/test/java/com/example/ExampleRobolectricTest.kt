@@ -282,7 +282,8 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_auto_track_switch").assertExists()
         composeRule.onNodeWithTag("settings_keep_screen_on_switch").assertExists()
 
-        // Verify Audio & Offline Reciter dropdown and Player shortcut in Settings
+        // Verify explicit Reciter selector and Offline audio management sheet
+        composeRule.onNodeWithTag("settings_haptic_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_reciter_trigger"))
         composeRule.onNodeWithTag("settings_reciter_trigger").assertExists().performClick()
@@ -291,8 +292,13 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_reciter_option_husary").assertExists().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_player_row"))
+            .performScrollToNode(hasTestTag("settings_audio_compact_row"))
+        composeRule.onNodeWithTag("settings_audio_compact_row").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_audio_sheet").assertExists()
         composeRule.onNodeWithTag("settings_player_row").assertExists()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_hijri_offset_row"))
@@ -327,15 +333,24 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("nav_tasbih").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tasbih_screen_content").assertExists()
+        composeRule.onNodeWithTag("tasbih_haptic_toggle").assertDoesNotExist()
         composeRule.onNodeWithTag("tasbih_reset_action").assertExists()
         composeRule.onNodeWithTag("tasbih_target_label", useUnmergedTree = true).assertExists()
 
-        // Verify restored top-right DropdownMenu anchored at 3-dot icon
+        // Verify top-right DropdownMenu has Create custom dhikr & Haptic feedback (no Zikr list)
         composeRule.onNodeWithTag("tasbih_more_menu").assertExists().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tasbih_more_dropdown").assertExists()
-        composeRule.onNodeWithTag("tasbih_haptic_menu_item").assertExists()
-        composeRule.onNodeWithTag("tasbih_all_presets_menu_item").assertExists().performClick()
+        composeRule.onNodeWithTag("tasbih_all_presets_menu_item").assertDoesNotExist()
+        composeRule.onNodeWithTag("tasbih_haptic_menu_item").assertExists().performClick()
+        composeRule.waitForIdle()
+        // Re-toggle via menu to restore default enabled state
+        composeRule.onNodeWithTag("tasbih_more_menu").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tasbih_haptic_menu_item").performClick()
+        composeRule.waitForIdle()
+        // Use the "All" chip to open Zikr list sheet
+        composeRule.onNodeWithTag("tasbih_all_presets_chip").assertExists().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tasbih_preset_picker_sheet").assertExists()
         composeRule.onNodeWithTag("tasbih_sheet_preset_subhanallah").performClick()
@@ -377,7 +392,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("duas_daily_guidance_card").assertExists()
         composeRule.onNodeWithTag("duas_time_guidance_row").assertExists()
-        composeRule.onNodeWithTag("duas_explore_daily_guidance").assertExists()
+        composeRule.onNodeWithTag("duas_explore_daily_guidance").assertDoesNotExist()
 
         composeRule.onNodeWithTag("duas_category_list")
             .performScrollToNode(hasTestTag("duas_explore_names"))
@@ -749,41 +764,41 @@ class ExampleRobolectricTest {
         val notesWithHash = "### Verification\n- **SHA-256:** `$sampleHash`"
         assertEquals(sampleHash, com.example.data.update.GitHubUpdateManager.extractSha256FromNotes(notesWithHash))
 
-        // Version code extraction and restarted 0.x guard against legacy 1.17.x releases
-        val notesWithCode = "### Verification\n- **Version Code:** `23`\n- **SHA-256:** `$sampleHash`"
-        assertEquals(23L, com.example.data.update.GitHubUpdateManager.extractVersionCodeFromNotes(notesWithCode))
+        // Version code extraction and unified 1.17.4 upgrade over both 1.17.3 and 0.11
+        val notesWithCode = "### Verification\n- **Version Code:** `24`\n- **SHA-256:** `$sampleHash`"
+        assertEquals(24L, com.example.data.update.GitHubUpdateManager.extractVersionCodeFromNotes(notesWithCode))
         assertFalse(cleaned.contains("Version Code"))
 
-        val legacy117Release = com.example.data.update.GitHubReleaseInfo(
-            tagName = "v1.17.3",
-            versionName = "1.17.3",
-            title = "Deen Space v1.17.3",
+        val v1174Release = com.example.data.update.GitHubReleaseInfo(
+            tagName = "v1.17.4",
+            versionName = "1.17.4",
+            title = "Deen Space v1.17.4",
             releaseNotes = "",
-            htmlUrl = "https://github.com/linux070/deen-space-app-/releases/tag/v1.17.3",
-            apkDownloadUrl = "https://github.com/linux070/deen-space-app-/releases/download/v1.17.3/Deen-Space-v1.17.3.apk",
-            apkFileName = "Deen-Space-v1.17.3.apk",
+            htmlUrl = "https://github.com/linux070/deen-space-app-/releases/tag/v1.17.4",
+            apkDownloadUrl = "https://github.com/linux070/deen-space-app-/releases/download/v1.17.4/Deen-Space-v1.17.4.apk",
+            apkFileName = "Deen-Space-v1.17.4.apk",
             apkSizeBytes = 100L,
-            versionCode = null
+            versionCode = 24L
         )
-        assertFalse(
+        assertTrue(
             com.example.data.update.GitHubUpdateManager.isReleaseNewer(
-                release = legacy117Release,
-                currentVersionName = "0.10",
-                currentVersionCode = 22L
+                release = v1174Release,
+                currentVersionName = "0.11",
+                currentVersionCode = 23L
             )
         )
         assertTrue(
             com.example.data.update.GitHubUpdateManager.isReleaseNewer(
-                release = legacy117Release.copy(tagName = "v0.11", versionName = "0.11", versionCode = 23L),
-                currentVersionName = "0.10",
-                currentVersionCode = 22L
+                release = v1174Release.copy(versionCode = null),
+                currentVersionName = "1.17.3",
+                currentVersionCode = 21L
             )
         )
         assertFalse(
             com.example.data.update.GitHubUpdateManager.isReleaseNewer(
-                release = legacy117Release.copy(tagName = "v0.10", versionName = "0.10", versionCode = 22L),
-                currentVersionName = "0.10",
-                currentVersionCode = 22L
+                release = v1174Release,
+                currentVersionName = "1.17.4",
+                currentVersionCode = 24L
             )
         )
     }

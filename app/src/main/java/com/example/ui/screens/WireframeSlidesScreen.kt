@@ -29,7 +29,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
@@ -142,9 +142,10 @@ fun WireframeSlidesScreen(
                     modifier = Modifier.testTag("top_bar_back_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        tint = colors.textPrimary
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
 
@@ -282,9 +283,10 @@ fun WireframeSlidesScreen(
                     modifier = Modifier.testTag("wireframe_prev_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Previous slide",
-                        tint = if (pagerState.currentPage > 0) colors.textPrimary else colors.textTertiary.copy(alpha = 0.4f)
+                        tint = if (pagerState.currentPage > 0) colors.textPrimary else colors.textTertiary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(26.dp)
                     )
                 }
 

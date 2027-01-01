@@ -121,6 +121,7 @@ fun TasbihScreen(
     val target = viewModel.tasbihTarget.value
     val laps = viewModel.tasbihLaps.value
     val total = viewModel.tasbihTotal.value
+    val isCompleted = viewModel.tasbihCompleted.value
     val hapticEnabled by viewModel.hapticFeedback.collectAsState()
     val keepScreenOn by viewModel.keepScreenOn.collectAsState()
 
@@ -156,7 +157,11 @@ fun TasbihScreen(
         label = "tasbih_press_scale"
     )
 
-    val progress = if (target > 0) (count.toFloat() / target.toFloat()).coerceIn(0f, 1f) else 0f
+    val progress = when {
+        isCompleted -> 1f
+        target > 0 -> (count.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
+    }
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -269,7 +274,7 @@ fun TasbihScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Zikr list",
+                                        text = "Haptic feedback",
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Medium
                                         ),
@@ -278,56 +283,27 @@ fun TasbihScreen(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                        contentDescription = null,
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    scope.launch {
-                                        delay(70)
-                                        showPresetPickerSheet = true
-                                    }
-                                },
-                                modifier = Modifier.testTag("tasbih_all_presets_menu_item")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Haptic feedback",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Medium
-                                            ),
-                                            color = colors.textPrimary
-                                        )
-                                        if (hapticEnabled) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = "Enabled",
-                                                tint = colors.accent,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                leadingIcon = {
-                                    Icon(
                                         imageVector = Icons.Outlined.Vibration,
                                         contentDescription = null,
-                                        tint = if (hapticEnabled) colors.accent else colors.textTertiary,
+                                        tint = if (hapticEnabled) colors.accent else colors.textSecondary,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 },
+                                trailingIcon = if (hapticEnabled) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = "Enabled",
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                } else null,
                                 onClick = {
+                                    val next = !hapticEnabled
+                                    viewModel.setHapticFeedback(next)
+                                    if (next) performDeenHaptic(context, view, enabled = true, isComplete = false)
                                     showMoreMenu = false
-                                    viewModel.setHapticFeedback(!hapticEnabled)
                                 },
                                 modifier = Modifier.testTag("tasbih_haptic_menu_item")
                             )
@@ -488,15 +464,15 @@ fun TasbihScreen(
                     null
                 }
                 val beadCount = target.coerceIn(1, 33)
-                val litBeads = if (target <= 33) {
-                    count.coerceIn(0, beadCount)
-                } else {
-                    ((progress * beadCount) + 0.001f).toInt().coerceIn(0, beadCount)
+                val litBeads = when {
+                    isCompleted -> beadCount
+                    target <= 33 -> count.coerceIn(0, beadCount)
+                    else -> ((progress * beadCount) + 0.001f).toInt().coerceIn(0, beadCount)
                 }
-                val outerRingBezel = if (colors.isDark) Color(0xFF34383B) else colors.hairline.copy(alpha = 0.9f)
                 val trackColor = if (colors.isDark) Color(0xFF1E2D28) else colors.tonalFill
                 val unlitDotColor = if (colors.isDark) Color(0xFF181E1C) else colors.textTertiary.copy(alpha = 0.28f)
                 val goldDotColor = Color(0xFFF0C975)
+                val completedTextColor = if (colors.isDark) goldDotColor else Color(0xFFB38628)
                 val discScrimColor = if (colors.isDark) {
                     Color(0xFF1E2322).copy(alpha = 0.56f)
                 } else if (colors.isSepia) {
@@ -507,11 +483,11 @@ fun TasbihScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(252.dp)
+                        .size(236.dp)
                         .scale(scale),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Carved geometric mandala artwork clipped neatly inside the dial disc
+                    // Carved geometric mandala artwork clipped cleanly inside the dial disc
                     AsyncImage(
                         model = R.drawable.img_tasbih_mandala_clean_1798797277990,
                         contentDescription = null,
@@ -519,14 +495,14 @@ fun TasbihScreen(
                         error = mandalaPreviewPainter,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(204.dp)
+                            .size(214.dp)
                             .clip(CircleShape)
                     )
 
-                    // Soft matte scrim + subtle center halo so existing typography stays crisp across all themes
+                    // Soft matte scrim so existing typography stays crisp across all themes
                     Box(
                         modifier = Modifier
-                            .size(204.dp)
+                            .size(214.dp)
                             .clip(CircleShape)
                             .background(discScrimColor)
                     )
@@ -535,19 +511,9 @@ fun TasbihScreen(
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val minDim = size.minDimension
 
-                        // Outer matte bezel frame
-                        val bezelStroke = 10.dp.toPx()
-                        val bezelRadius = (minDim - bezelStroke) / 2f
-                        drawCircle(
-                            color = outerRingBezel,
-                            radius = bezelRadius,
-                            center = center,
-                            style = Stroke(width = bezelStroke)
-                        )
-
-                        // Progress arc track & sweeping accent arc
+                        // Progress arc track & sweeping accent arc (outer bezel ring removed)
                         val arcStroke = 9.dp.toPx()
-                        val arcInset = bezelStroke + arcStroke / 2f + 1.dp.toPx()
+                        val arcInset = arcStroke / 2f + 1.dp.toPx()
                         val arcSize = Size(minDim - arcInset * 2f, minDim - arcInset * 2f)
                         drawArc(
                             color = trackColor,
@@ -558,9 +524,20 @@ fun TasbihScreen(
                             size = arcSize,
                             style = Stroke(width = arcStroke, cap = StrokeCap.Round)
                         )
+                        if (isCompleted) {
+                            drawArc(
+                                color = goldDotColor.copy(alpha = 0.26f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(arcInset, arcInset),
+                                size = arcSize,
+                                style = Stroke(width = arcStroke + 6.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
                         if (animatedProgress > 0f) {
                             drawArc(
-                                color = colors.accent,
+                                color = if (isCompleted) goldDotColor else colors.accent,
                                 startAngle = -90f,
                                 sweepAngle = animatedProgress * 360f,
                                 useCenter = false,
@@ -571,7 +548,7 @@ fun TasbihScreen(
                         }
 
                         // Ring of layered bead dots illuminating one by one around the dial
-                        val beadRingRadius = minDim / 2f - bezelStroke - arcStroke - 11.dp.toPx()
+                        val beadRingRadius = minDim / 2f - arcStroke - 11.dp.toPx()
                         val unlitRadius = 2.6.dp.toPx()
                         val litRadius = 3.5.dp.toPx()
                         for (i in 0 until beadCount) {
@@ -618,60 +595,77 @@ fun TasbihScreen(
                             color = colors.textSecondary,
                             modifier = Modifier.testTag("tasbih_target_label")
                         )
+                        if (isCompleted) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Completed",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = completedTextColor,
+                                modifier = Modifier.testTag("tasbih_completed_label")
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Reset button placed neatly beneath the counter ring
-            Surface(
-                onClick = { showResetDialog = true },
-                shape = CircleShape,
-                color = colors.tonalFill,
-                border = if (colors.isSepia) {
-                    BorderStroke(0.5.dp, colors.hairline.copy(alpha = 0.7f))
-                } else null,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("tasbih_reset_action")
+            // Centered Reset control beneath the counter dial
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Reset counter",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
+                Surface(
+                    onClick = { showResetDialog = true },
+                    shape = CircleShape,
+                    color = colors.tonalFill,
+                    border = if (colors.isSepia) {
+                        BorderStroke(0.5.dp, colors.hairline.copy(alpha = 0.7f))
+                    } else null,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("tasbih_reset_action")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Reset counter",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (isCompleted) {
+                    Text(
+                        text = "Tap dial to start next round",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                        modifier = Modifier.testTag("tasbih_next_round_hint")
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            // Balanced Rounds & Total capsule card
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = colors.tonalFill.copy(alpha = if (colors.isDark) 0.55f else 0.7f),
+            // Quiet, airy Rounds & Total readout with no bulky enclosing box
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 36.dp)
+                    .padding(horizontal = 48.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                StatItem(label = "Rounds", value = "$laps")
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatItem(label = "Rounds", value = "$laps")
-                    Box(
-                        modifier = Modifier
-                            .width(0.5.dp)
-                            .height(28.dp)
-                            .background(colors.hairline)
-                    )
-                    StatItem(label = "Total", value = "$total")
-                }
+                        .width(0.6.dp)
+                        .height(28.dp)
+                        .background(colors.hairline)
+                )
+                StatItem(label = "Total", value = "$total")
             }
 
             Spacer(modifier = Modifier.weight(1f))
